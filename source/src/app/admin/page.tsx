@@ -85,9 +85,10 @@ export default function AdminPage() {
   const [user, setUser] = useState<AdminUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [view, setView] = useState<View>("overview");
+  const [foldedView, setFoldedView] = useState<View|null>(null);
   const [chatTarget,setChatTarget]=useState("");
   const [chatSequence,setChatSequence]=useState(0);
-  useEffect(()=>{const open=()=>{const p=new URLSearchParams(window.location.search);if(p.get("view")==="messages"){setChatTarget(p.toString());setChatSequence(n=>n+1);setView("messages");}};open();window.addEventListener("popstate",open);window.addEventListener("atsh-open-chat",open);return()=>{window.removeEventListener("popstate",open);window.removeEventListener("atsh-open-chat",open);};},[]);
+  useEffect(()=>{const open=()=>{const p=new URLSearchParams(window.location.search);if(p.get("view")==="messages"){setChatTarget(p.toString());setChatSequence(n=>n+1);setFoldedView(null);setView("messages");}};open();window.addEventListener("popstate",open);window.addEventListener("atsh-open-chat",open);return()=>{window.removeEventListener("popstate",open);window.removeEventListener("atsh-open-chat",open);};},[]);
   const [openCommerceOffer,setOpenCommerceOffer]=useState(false);
   const [offeringTab, setOfferingTab] = useState<"packages" | "systems" | "addons" | "preview">("packages");
   const [offerPreviewUrl,setOfferPreviewUrl]=useState("");
@@ -251,6 +252,7 @@ export default function AdminPage() {
   const canManageTeam = user?.role === "owner";
   const visibleNav = nav.filter(item => item.id === "team" ? canReadTeam(user) : !viewPermissions[item.id] || permitted(viewPermissions[item.id]!));
   const newOrders = useMemo(() => orders.filter((order) => order.status === "new").length, [orders]);
+  const workspaceFolded=foldedView===view;
   const title = nav.find((item) => item.id === view)?.label ?? "إدارة المنصة";
 
   const login = async (event: FormEvent) => {
@@ -462,10 +464,42 @@ export default function AdminPage() {
 
   return <main className="admin-page" dir="rtl" style={{ "--navy": theme.navy, "--navy-2": theme.blue, "--blue": theme.blue, "--gold": theme.gold, "--page": theme.page, "--site-font": `\"${theme.fontFamily}\", system-ui, sans-serif`, "--card-radius": `${theme.cardRadius}px` } as React.CSSProperties}>
     <div className="admin-layout">
-      <aside className="admin-sidebar"><a className="admin-brand" href="/"><img src={theme.logoUrl || "/images/atsh-logo.jpg"} alt="" /><span><strong>ATSH <b>AI</b></strong><small>مركز الإدارة</small></span></a><div className="admin-nav-label">إدارة المنصة</div><nav className="admin-nav" aria-label="أقسام لوحة الإدارة">{adminGroups.map(group=>{const allowed=visibleNav.filter(item=>group.views.includes(item.id));if(!allowed.length)return null;const active=allowed.some(item=>item.id===view);return <div key={group.label}><button type="button" className={active?"active":""} style={{fontWeight:800,marginTop:10}} onClick={()=>{setView(allowed[0].id);setError("");setNotice("");}}>{group.label}</button>{active&&(allowed.length>1||group.showChildren)&&<div style={{paddingInlineStart:14}}>{allowed.map(item=><button type="button" key={item.id} className={view===item.id?"active":""} onClick={()=>{setView(item.id);setError("");setNotice("");}}><span aria-hidden="true">{item.icon}</span>{item.label}</button>)}</div>}</div>})}</nav><div className="admin-sidebar-bottom"><div className="connection-pill"><i />متصل بخادم ATSH AI</div></div></aside>
+      <aside className="admin-sidebar">
+        <a className="admin-brand" href="/"><img src={theme.logoUrl || "/images/atsh-logo.jpg"} alt="" /><span><strong>ATSH <b>AI</b></strong><small>مركز الإدارة</small></span></a>
+        <div className="admin-nav-label">إدارة المنصة</div>
+        <nav className="admin-nav" aria-label="أقسام لوحة الإدارة">
+          {adminGroups.map(group=>{
+            const allowed=visibleNav.filter(item=>group.views.includes(item.id));
+            if(!allowed.length)return null;
+            const active=allowed.some(item=>item.id===view);
+            const expanded=active&&!workspaceFolded;
+            const hasChildren=allowed.length>1||group.showChildren;
+            const childrenId="admin-nav-"+group.views[0];
+            return <div key={group.label}>
+              <button type="button" className={expanded?"active":""} style={{fontWeight:800,marginTop:10}}
+                aria-expanded={expanded} aria-controls={hasChildren?childrenId:"admin-active-workspace"}
+                onClick={()=>{
+                  if(active){setFoldedView(expanded?view:null);return;}
+                  setFoldedView(null);setView(allowed[0].id);setError("");setNotice("");
+                }}>
+                {group.label}<span aria-hidden="true" className="admin-nav-caret">{expanded?"⌃":"⌄"}</span>
+              </button>
+              {hasChildren&&<div id={childrenId} className="admin-nav-subitems" hidden={!expanded}>
+                {allowed.map(item=><button type="button" key={item.id} className={view===item.id?"active":""}
+                  aria-current={view===item.id?"page":undefined}
+                  onClick={()=>{if(view!==item.id){setView(item.id);setError("");setNotice("");}}}>
+                  <span aria-hidden="true">{item.icon}</span>{item.label}
+                </button>)}
+              </div>}
+            </div>;
+          })}
+        </nav>
+        <div className="admin-sidebar-bottom"><div className="connection-pill"><i />متصل بخادم ATSH AI</div></div>
+      </aside>
       <section className="admin-main">
         <header className="admin-topbar" style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:12}}><div style={{flex:"1 1 120px",minWidth:0}}><h1>{title}</h1></div><div className="admin-top-actions" style={{display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"flex-start",gap:8,minWidth:0,maxWidth:"100%"}}><NotificationInbox /><a className="language-pill" href="/">الموقع</a><div className="admin-identity"><span className="admin-avatar">{user.email.slice(0, 1).toUpperCase()}</span><span><strong>{user.email}</strong><small>{roleLabels[user.role]}</small></span></div><button className="inline-add" onClick={logout}>خروج</button></div></header>
         
+        <div id="admin-active-workspace" className="admin-active-workspace" hidden={workspaceFolded}>
         {error && <div className="error-message" role="alert">{error}</div>}{notice && <div className="success-message" role="status">{notice}</div>}
 
         {view === "messages" && <InternalMessaging key={chatSequence} target={chatTarget} canCustomers={canEditOrders} />}
@@ -584,6 +618,8 @@ export default function AdminPage() {
 
         {view === "audit" && <section className="admin-content-card"><div className="admin-content-title"><div><h2>سجل التغييرات</h2><p>أحدث العمليات الإدارية التي سجلها الخادم.</p></div></div><div className="admin-audit-list">{audit.map((item) => <article key={item.id}><strong>{item.action}</strong><span>{item.entity_type}</span><span>{item.actor}</span><time>{new Date(item.created_at).toLocaleString("ar-EG")}</time></article>)}</div></section>}
 
+        </div>
+        {workspaceFolded&&<button type="button" className="button button-outline button-small" onClick={()=>setFoldedView(null)}>افتح {title} تاني</button>}
         <footer className="platform-footer"><a href="/">ATSH AI</a><span>حساب {roleLabels[user.role]}</span><button className="inline-add" onClick={logout}>إنهاء الجلسة</button></footer>
       </section>
     </div>
