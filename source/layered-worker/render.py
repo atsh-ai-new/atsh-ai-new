@@ -48,6 +48,24 @@ def read_pcm(path):
     a=array.array("h");a.frombytes(raw)
     if sys.byteorder!="little":a.byteswap()
     return a
+def dialogue_duck_envelope(total, lines):
+    # Fade down 70 ms before the decoded speech and recover over 180 ms.
+    # The lowest envelope wins where consecutive speakers' fades overlap.
+    attack, release, floor = 1120, 2880, .16
+    gains = [1.0] * total
+    for _, start, end, _ in lines:
+        if end <= start:
+            continue
+        for i in range(max(0, start-attack), min(total, end+release)):
+            if i < start:
+                gain = floor + (1-floor)*(start-i)/attack
+            elif i < end:
+                gain = floor
+            else:
+                gain = floor + (1-floor)*(i-end)/release
+            gains[i] = min(gains[i], gain)
+    return gains
+
 def audio_for_scene(shot,scene,voice,folder,volume,music,music_volume,track=None):
     total=scene["seconds"]*16000; mix=[0.0]*total; lines=[]
     last=0
@@ -57,17 +75,18 @@ def audio_for_scene(shot,scene,voice,folder,volume,music,music_volume,track=None
         end=min(end,total);last=end
         for j,k in enumerate(v[:end-start]):mix[start+j]+=k*volume
         lines.append((l,start,end,v))
+    gains = dialogue_duck_envelope(total, lines) if shot.get("effect") or music else None
     def mix_clip(data,gain,loop=False):
         path=folder/"clip.audio";path.write_bytes(base64.b64decode(data,validate=True));samples=read_pcm(path)
         if not samples:return
-        for i in range(total if loop else min(total,len(samples))):mix[i]+=samples[i%len(samples)]*gain
+        for i in range(total if loop else min(total,len(samples))):mix[i]+=samples[i%len(samples)]*gain*gains[i]
     if shot.get("effect"):mix_clip(shot["effect"]["audio"],.35)
     if music and track:mix_clip(track["audio"],music_volume,True)
     elif music:
         # Original unobtrusive synthetic bed; no sample or third-party song.
         for i in range(total):
             t=i/16000; fading=min(1,t/.25,(total-i)/4000)
-            mix[i]+=800*music_volume*fading*(math.sin(2*math.pi*130.8128*t)+.45*math.sin(2*math.pi*196*t))
+            mix[i]+=800*music_volume*fading*gains[i]*(math.sin(2*math.pi*130.8128*t)+.45*math.sin(2*math.pi*196*t))
     out=folder/("audio-"+str(shot["sceneIndex"])+".wav")
     a=array.array("h",(int(max(-32768,min(32767,v))) for v in mix))
     if sys.byteorder!="little":a.byteswap()
