@@ -1,5 +1,5 @@
 """CPU-only layered compositor. Artwork is prepared, never generated per frame."""
-import base64, io, math, os, subprocess, tempfile, wave, array, sys
+import base64, hashlib, io, math, os, subprocess, tempfile, wave, array, sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from grounded_step import direction, named_cue, slow_cue, reaction_cue, Step
@@ -82,11 +82,34 @@ def speech_at(lines,cid,t,intensity,tracks=None):
             amp=math.sqrt(sum(x*x for x in samples)/max(1,len(samples)))
             return min(1,amp/2200*intensity)
     return 0
+WALK_PHASES=("contactA","passA","contactB","passB")
+def library_walk_frames(cycle):
+    encoded=[cycle.get(k) for k in WALK_PHASES]
+    if any(not v for v in encoded) or len(set(encoded))!=4:return []
+    try:
+        art=[img(v) for v in encoded]
+        if len(set(i.size for i in art))!=1 or len({hashlib.sha256(i.tobytes()).digest() for i in art})!=4:return []
+        marks=[i.getchannel("A").point(lambda a:255 if a>=128 else 0).getbbox() for i in art]
+        if any(not b or b[0]==0 or b[1]==0 or b[2]==i.width or b[3]==i.height for i,b in zip(art,marks)):return []
+        if max(b[3] for b in marks)-min(b[3] for b in marks)>art[0].height*.045:return []
+        if max(b[3]-b[1] for b in marks)-min(b[3]-b[1] for b in marks)>art[0].height*.06:return []
+        return list(zip(art,marks))
+    except (ValueError,OSError,TypeError):return []
+
+def library_walk_frame(t):
+    # Four anchored independent artwork phases; ~112 steps/minute, contact holds a bit longer.
+    return next(i for i,until in enumerate((.30,.54,.84,1.08)) if (t%1.08)<until)
+
 def art_for(character,placement):
     a=character["artwork"]
     if placement.get("outfitId"):a=next(o for o in a.get("outfits",[]) if o["id"]==placement["outfitId"])
     pictures={i["pose"]:img(i["image"]) for i in a["images"]}
     rig={i["part"]:(img(i["image"]),i["pivotX"],i["pivotY"]) for i in a.get("rig",[])}
+    direction=placement.get("walkDirection")
+    if direction and not placement.get("outfitId"):
+        frames=library_walk_frames(a.get("walkCycles",{}).get(direction,{}))
+        if not frames:raise ValueError("Invalid or unregistered library walk artwork")
+        pictures["_library_walk"]=frames
     return pictures,rig
 def rig_frame(rig,size,t,action,gesture,amp):
     # Common registration canvas, transparent artwork. Rotate disconnected limb layers around artist-specified pivots.
@@ -169,6 +192,16 @@ def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,
         y=h*.93
     height=min(h*(.84 if medium else .70),w*.54/max(1,n*.55)*pictures["stand"].height/pictures["stand"].width)
     stand=pictures["stand"]
+    if action=="walk" and "_library_walk" in pictures:
+        frames=pictures["_library_walk"];im,b=frames[library_walk_frame(t)]
+        sb=stand.getchannel("A").getbbox()
+        target=height*((sb[3]-sb[1])/stand.height if sb else 1)
+        scale=min(target/max(q[3]-q[1] for _,q in frames),
+                  2*max(1,min(x,w-x)-2)/im.width)
+        rw,rh=max(1,round(im.width*scale)),max(1,round(im.height*scale))
+        canvas.alpha_composite(im.resize((rw,rh),Image.Resampling.LANCZOS),
+                               (round(x-rw/2),round(y-b[3]*rh/im.height)))
+        return
     if step:
         body=step.frame(t,amp)
         canvas.alpha_composite(body,(round(x-body.width/2),round(y-body.height)))
