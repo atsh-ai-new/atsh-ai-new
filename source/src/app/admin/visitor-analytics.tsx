@@ -100,6 +100,7 @@ export default function VisitorAnalyticsPanel({canReadJourneys}:{canReadJourneys
    totals.set(e.path,item);
  }
  const pageTimes=current?.page_times??[...totals.values()];
+ const assistantActions:Record<string,string>={assistant_open:"فتح المساعد",assistant_message_sent:"أرسل رسالة للمساعد",assistant_gpt_replied:"تلقى ردًّا من GPT",assistant_saved_replied:"تلقى ردًّا محفوظًا",assistant_fallback:"عرض المساعد ردًّا إرشاديًا بدل GPT"};
  const eventLabel=(e:EventRow)=>{
    if(e.kind==="page")return e.label==="demo_open"?"فتح المعاينة التفاعلية":"فتح الصفحة";
    if(e.kind==="scroll")return "تمرير "+e.label+"%";

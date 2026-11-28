@@ -2,6 +2,7 @@
 import {useEffect} from "react";
 import {usePathname} from "next/navigation";
 import {visitorSession} from "../lib/visitor-session";
+import {assistantLifecycleEvent,assistantLifecycleLabels,publicAssistantAnalyticsPath,type AssistantLifecycleLabel} from "../lib/assistant-analytics";
 export default function VisitorAnalytics(){
  const path=usePathname();
  useEffect(()=>{
@@ -13,7 +14,7 @@ export default function VisitorAnalytics(){
  const safePath=path.replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi,"redacted").replace(/[^/]*%40[^/]*/gi,"redacted");
  let lastActivity=0,lastTick=Date.now(),lastScroll=0,lastClick=0,lastScrollTouch=0,wasVisible=document.visibilityState==="visible",activitySession:string|null=null,pageRecorded=false;
  const getSession=(now:number,active=false)=>{try{return visitorSession(localStorage,now,()=>crypto.randomUUID(),active);}catch{return null;}};
- const send=(kind:string,visitId:string|null,label="",activeSeconds=0)=>{if(!visitId||(document.visibilityState!=="visible"&&kind!=="activity"))return;void fetch("/api/visitor/analytics",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,visitId,eventId:crypto.randomUUID(),path:safePath,source,device:/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)?"mobile":"desktop",view:kind==="page",kind,label,activeSeconds}),keepalive:true}).catch(()=>{});};
+ const send=(kind:string,visitId:string|null,label="",activeSeconds=0,eventPath=safePath,allowHidden=false)=>{if(!visitId||(!allowHidden&&document.visibilityState!=="visible"&&kind!=="activity"))return;void fetch("/api/visitor/analytics",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,visitId,eventId:crypto.randomUUID(),path:eventPath,source,device:/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)?"mobile":"desktop",view:kind==="page",kind,label,activeSeconds}),keepalive:true}).catch(()=>{});};
  const touch=()=>{
    if(document.visibilityState!=="visible")return null;
    const now=Date.now(),session=getSession(now,true);
@@ -33,16 +34,23 @@ export default function VisitorAnalytics(){
  const trackedFetch:typeof window.fetch=async(input,init)=>{
  const method=(init?.method||(input instanceof Request?input.method:"GET")).toUpperCase();
  let action="";try{const u=new URL(input instanceof Request?input.url:String(input),location.origin);if(u.origin===location.origin){
-   if(method==="POST"&&u.pathname==="/api/visitor/assistant")action="assistant";
-   else if(method==="GET"&&u.pathname==="/api/domains/check")action="domain";
+   if(method==="GET"&&u.pathname==="/api/domains/check")action="domain";
    else if(method==="POST"&&(u.pathname==="/api/orders"||/^\/api\/customer\/auth\/project-drafts\/[^/]+\/submit$/.test(u.pathname)))action="order";
  }}catch{}
  const requestSession=action?getSession(Date.now()):null;
  try{const response=await originalFetch.call(window,input,init);if(action&&getSession(Date.now())===requestSession)send("result",requestSession,action+"_"+(response.ok?"http_ok":"http_error"));return response;}catch(error){if(action&&getSession(Date.now())===requestSession)send("result",requestSession,action+"_network_error");throw error;}
  };
+ const onAssistantLifecycle=(event:Event)=>{
+   if(!(event instanceof CustomEvent)||!assistantLifecycleLabels.includes(event.detail as AssistantLifecycleLabel))return;
+   const eventPath=publicAssistantAnalyticsPath(path);
+   if(!eventPath)return;
+   const outcome=event.detail==="assistant_gpt_replied"||event.detail==="assistant_saved_replied"||event.detail==="assistant_fallback";
+   send("result",outcome?getSession(Date.now()):touch(),event.detail,0,eventPath,outcome);
+ };
+ window.addEventListener(assistantLifecycleEvent,onAssistantLifecycle);
  window.fetch=trackedFetch;
  page();const timer=setInterval(tick,15000);
  document.addEventListener("click",click,true);document.addEventListener("submit",submit,true);document.addEventListener("pointerdown",touch);document.addEventListener("keydown",touch);window.addEventListener("scroll",scroll,{passive:true});const visibility=()=>{tick();wasVisible=document.visibilityState==="visible";lastTick=Date.now();if(wasVisible&&!pageRecorded)page();};document.addEventListener("visibilitychange",visibility);window.addEventListener("pagehide",tick);
- return()=>{if(window.fetch===trackedFetch)window.fetch=originalFetch;tick();clearInterval(timer);document.removeEventListener("click",click,true);document.removeEventListener("submit",submit,true);document.removeEventListener("pointerdown",touch);document.removeEventListener("keydown",touch);window.removeEventListener("scroll",scroll);document.removeEventListener("visibilitychange",visibility);window.removeEventListener("pagehide",tick);};
+ return()=>{window.removeEventListener(assistantLifecycleEvent,onAssistantLifecycle);if(window.fetch===trackedFetch)window.fetch=originalFetch;tick();clearInterval(timer);document.removeEventListener("click",click,true);document.removeEventListener("submit",submit,true);document.removeEventListener("pointerdown",touch);document.removeEventListener("keydown",touch);window.removeEventListener("scroll",scroll);document.removeEventListener("visibilitychange",visibility);window.removeEventListener("pagehide",tick);};
  },[path]);return null;
 }

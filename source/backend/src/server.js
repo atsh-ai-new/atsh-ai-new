@@ -30,7 +30,7 @@ import { commerceAddonSnapshot } from "./commerce-addon-bridge.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { buildJourneyInstructions, extractAssistantText } from "./journey-engine.js";
-import { buildVisitorInstructions } from "./visitor-assistant.js";
+import { buildVisitorInstructions,publicVisitorSystems,visitorRouteClasses } from "./visitor-assistant.js";
 import { priceSectorSelection } from "./sector-pricing.js";
 import {publicOwnership,isNewCatalogOffer, ensureOwnership,resolveOwnership,ownershipModes,ownershipLabels,sectorTariff,resetOwnership,isApprovedSystemTierScope,readApprovedSystemOwnership } from "./product-ownership.js";
 import { calculateUnifiedPricing } from "./pricing-engine.js";
@@ -495,6 +495,10 @@ app.get("/api/health", route(async (_req,res) => {
 // Visitor GPT guide. Only public catalog fields enter model context; no customer records or secret configuration.
 const visitorSchema=z.object({
   locale:z.enum(["ar","en"]).optional(),
+  context:z.object({
+    page:z.enum(visitorRouteClasses),
+    systemSlug:z.string().max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional()
+  }).strict().optional(),
   messages:z.array(z.object({role:z.enum(["user","assistant"]),content:z.string().trim().min(1).max(1200)}).strict()).min(1).max(8)
 }).strict();
 app.post("/api/visitor/assistant",
@@ -510,10 +514,7 @@ app.post("/api/visitor/assistant",
       pool.query("SELECT package_id,name,description,price,pricing_type,unit_label FROM package_options WHERE is_active=true ORDER BY sort_order LIMIT 80"),
       pool.query("SELECT slug,content FROM site_pages WHERE slug IN ('catalog','home','assistant-knowledge') AND locale='ar' AND is_published=true LIMIT 3")
     ]);
-    const catalog=c.rows.find(row=>row.slug==="catalog")?.content?.items;
-    const sectors=Array.isArray(catalog)
-      ? catalog.filter(x=>x&&x.published!==false&&!x.archived&&typeof x.slug==="string"&&typeof x.name==="string")
-      : [];
+    const sectors=publicVisitorSystems(c.rows.find(row=>row.slug==="catalog")?.content);
     const site=c.rows.find(row=>row.slug==="home")?.content||{};
     const knowledge=c.rows.find(row=>row.slug==="assistant-knowledge")?.content||{};
     // Global daily guardrails: protects company API budget without storing message text.
@@ -525,7 +526,7 @@ app.post("/api/visitor/assistant",
     const quota=await pool.query(`UPDATE visitor_ai_daily_usage SET requests=requests+1,updated_at=now()
       WHERE day=CURRENT_DATE AND requests<$1 AND output_tokens<$2 RETURNING requests`,[maxRequests,maxOutputTokens]);
     if(!quota.rowCount)return res.status(429).json({error:"تم بلوغ ميزانية استخدام المساعد اليوم. جرّب لاحقًا أو تابع عبر المعرض."});
-    const instructions=buildVisitorInstructions({packages:p.rows,options:o.rows,sectors,site,knowledge})+(parsed.data.locale ? "\nMandatory response language: "+(parsed.data.locale==="en"?"English":"Arabic")+". Reply in this language regardless of the language of catalog data or previous messages." : "");
+    const instructions=buildVisitorInstructions({packages:p.rows,options:o.rows,sectors,site,knowledge,context:parsed.data.context,locale:parsed.data.locale})+(parsed.data.locale ? "\nMandatory response language: "+(parsed.data.locale==="en"?"English":"Arabic")+". Reply in this language regardless of the language of catalog data or previous messages." : "");
     const input=parsed.data.messages.map(m=>({role:m.role,content:m.content}));
     let upstream;
     try{upstream=await fetch("https://api.openai.com/v1/responses",{
