@@ -31,6 +31,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { buildJourneyInstructions, extractAssistantText } from "./journey-engine.js";
 import { buildVisitorInstructions,publicVisitorSystems,visitorRouteClasses } from "./visitor-assistant.js";
+import { savedAssistantAnswer } from "./assistant-public-knowledge.js";
 import { priceSectorSelection } from "./sector-pricing.js";
 import {publicOwnership,isNewCatalogOffer, ensureOwnership,resolveOwnership,ownershipModes,ownershipLabels,sectorTariff,resetOwnership,isApprovedSystemTierScope,readApprovedSystemOwnership } from "./product-ownership.js";
 import { calculateUnifiedPricing } from "./pricing-engine.js";
@@ -508,15 +509,20 @@ app.post("/api/visitor/assistant",
     if(!origin||!origins.includes(origin))return res.status(403).json({error:"Origin not allowed"});
     const parsed=visitorSchema.safeParse(req.body);
     if(!parsed.success||parsed.data.messages.at(-1)?.role!=="user")return res.status(400).json({error:"Invalid messages"});
-    if(!process.env.OPENAI_API_KEY||!process.env.OPENAI_MODEL)return res.status(503).json({error:"GPT assistant not configured"});
     const [p,o,c] = await Promise.all([
-      pool.query("SELECT id,name,tagline,description,price,currency,is_custom_quote FROM packages WHERE is_published=true ORDER BY sort_order LIMIT 25"),
-      pool.query("SELECT package_id,name,description,price,pricing_type,unit_label FROM package_options WHERE is_active=true ORDER BY sort_order LIMIT 80"),
+      pool.query("SELECT id,name,tagline,description,currency,is_custom_quote FROM packages WHERE is_published=true AND deleted_at IS NULL ORDER BY sort_order LIMIT 25"),
+      pool.query("SELECT code,name,description,price,pricing_type,category_code FROM shared_addons WHERE is_active=true ORDER BY sort_order,code LIMIT 100"),
       pool.query("SELECT slug,content FROM site_pages WHERE slug IN ('catalog','home','assistant-knowledge') AND locale='ar' AND is_published=true LIMIT 3")
     ]);
     const sectors=publicVisitorSystems(c.rows.find(row=>row.slug==="catalog")?.content);
     const site=c.rows.find(row=>row.slug==="home")?.content||{};
     const knowledge=c.rows.find(row=>row.slug==="assistant-knowledge")?.content||{};
+    const locale=parsed.data.locale??"ar";
+    const saved=savedAssistantAnswer(parsed.data.messages.at(-1).content,locale,knowledge);
+    if(saved)return res.set("Cache-Control","no-store").json({answer:saved,model:"saved",automatedActions:false});
+    if(!process.env.OPENAI_API_KEY||!process.env.OPENAI_MODEL)return res.status(503).json({error:"GPT assistant not configured"});
+    const store=sectors.find(item=>item.slug==="commerce-engine"&&item.published===true);
+    const storePricingReady=!!store&&Boolean(await ensureOwnership(pool,"sector",store.slug,store.name,null));
     // Global daily guardrails: protects company API budget without storing message text.
     const maxRequests=Number(process.env.ATSH_GPT_DAILY_REQUESTS||"300");
     const maxOutputTokens=Number(process.env.ATSH_GPT_DAILY_OUTPUT_TOKENS||"100000");
@@ -526,7 +532,7 @@ app.post("/api/visitor/assistant",
     const quota=await pool.query(`UPDATE visitor_ai_daily_usage SET requests=requests+1,updated_at=now()
       WHERE day=CURRENT_DATE AND requests<$1 AND output_tokens<$2 RETURNING requests`,[maxRequests,maxOutputTokens]);
     if(!quota.rowCount)return res.status(429).json({error:"تم بلوغ ميزانية استخدام المساعد اليوم. جرّب لاحقًا أو تابع عبر المعرض."});
-    const instructions=buildVisitorInstructions({packages:p.rows,options:o.rows,sectors,site,knowledge,context:parsed.data.context,locale:parsed.data.locale})+(parsed.data.locale ? "\nMandatory response language: "+(parsed.data.locale==="en"?"English":"Arabic")+". Reply in this language regardless of the language of catalog data or previous messages." : "");
+    const instructions=buildVisitorInstructions({packages:p.rows,options:o.rows,sectors,site,knowledge,context:parsed.data.context,locale,storePricingReady})+(parsed.data.locale ? "\nMandatory response language: "+(parsed.data.locale==="en"?"English":"Arabic")+". Reply in this language regardless of the language of catalog data or previous messages." : "");
     const input=parsed.data.messages.map(m=>({role:m.role,content:m.content}));
     let upstream;
     try{upstream=await fetch("https://api.openai.com/v1/responses",{

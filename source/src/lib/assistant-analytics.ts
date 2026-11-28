@@ -1,5 +1,5 @@
 // Only the lifecycle label crosses the event bridge, never a message or URL.
-export const assistantLifecycleLabels=["assistant_open","assistant_message_sent","assistant_gpt_replied","assistant_fallback"] as const;
+export const assistantLifecycleLabels=["assistant_open","assistant_message_sent","assistant_gpt_replied","assistant_saved_replied","assistant_fallback"] as const;
 export type AssistantLifecycleLabel=typeof assistantLifecycleLabels[number];
 export const assistantLifecycleEvent="atsh:assistant-lifecycle";
 export function trackAssistantLifecycle(label:AssistantLifecycleLabel){

@@ -11,6 +11,7 @@ for(const lang of ["ar","en"] as const)test("visitor assistant guide and convers
  await page.route("**/api/visitor/assistant",async route=>{
   requests.push(route.request().postDataJSON());
   if(requests.length===1)await route.fulfill({json:{answer:"Mock GPT reply",model:"gpt",automatedActions:false}});
+  else if(requests.length===2)await route.fulfill({json:{answer:"Mock saved response",model:"saved",automatedActions:false}});
   else await route.fulfill({status:503,json:{error:"Mock GPT unavailable"}});
  });
  await page.goto("/"+lang+"?private="+query);
@@ -26,16 +27,21 @@ for(const lang of ["ar","en"] as const)test("visitor assistant guide and convers
  await send().click();
  await expect(dialog.getByText("Mock GPT reply",{exact:true})).toBeVisible();
  await expect.poll(()=>actions().map(e=>e.label)).toEqual(["assistant_open","assistant_message_sent","assistant_gpt_replied"]);
+ await input.fill(en?"Do you produce promotional videos?":"هل بتعملوا فيديوهات وإعلانات؟");
+ await send().click();
+ await expect(dialog.getByText("Mock saved response",{exact:true})).toBeVisible();
+ await expect(dialog.getByRole("link",{name:en?"Start a video or ad request":"ابدأ طلب فيديو أو إعلان"})).toHaveAttribute("href",(en?"/en":"")+"/start");
+ await expect.poll(()=>actions().map(e=>e.label)).toEqual(["assistant_open","assistant_message_sent","assistant_gpt_replied","assistant_message_sent","assistant_saved_replied"]);
  await input.fill(en?"clinic price":"سعر عيادتي");
  await send().click();
  const link=dialog.getByRole("link",{name:en?"Configure this system":"شوف سعر النظام"});
  await expect(link).toHaveAttribute("href",(en?"/en":"")+"/catalog/eyadaty/pricing");
- await expect.poll(()=>actions().map(e=>e.label)).toEqual(["assistant_open","assistant_message_sent","assistant_gpt_replied","assistant_message_sent","assistant_fallback"]);
+ await expect.poll(()=>actions().map(e=>e.label)).toEqual(["assistant_open","assistant_message_sent","assistant_gpt_replied","assistant_message_sent","assistant_saved_replied","assistant_message_sent","assistant_fallback"]);
  expect(new Set(actions().map(e=>e.visitId)).size).toBe(1);
  expect(actions().every(e=>e.path===(en?"/en/":"/"))).toBe(true);
  expect(JSON.stringify(events)).not.toContain(secret);
  expect(JSON.stringify(events)).not.toContain(query);
  expect(JSON.stringify(requests)).not.toContain(query);
- expect(requests.map(r=>r.context)).toEqual([{page:"home"},{page:"home"}]);
+ expect(requests.map(r=>r.context)).toEqual([{page:"home"},{page:"home"},{page:"home"}]);
  expect(events.some(e=>/^assistant_(http|network)_/.test(e.label))).toBe(false);
 });

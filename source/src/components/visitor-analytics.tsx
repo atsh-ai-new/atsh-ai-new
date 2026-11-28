@@ -44,7 +44,7 @@ export default function VisitorAnalytics(){
    if(!(event instanceof CustomEvent)||!assistantLifecycleLabels.includes(event.detail as AssistantLifecycleLabel))return;
    const eventPath=publicAssistantAnalyticsPath(path);
    if(!eventPath)return;
-   const outcome=event.detail==="assistant_gpt_replied"||event.detail==="assistant_fallback";
+   const outcome=event.detail==="assistant_gpt_replied"||event.detail==="assistant_saved_replied"||event.detail==="assistant_fallback";
    send("result",outcome?getSession(Date.now()):touch(),event.detail,0,eventPath,outcome);
  };
  window.addEventListener(assistantLifecycleEvent,onAssistantLifecycle);

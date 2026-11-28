@@ -31,12 +31,13 @@ export function guideNextStep(message:string,context:AssistantContext,systems:As
  if(/سجل حساب|انشاء حساب|حساب جديد|register|sign up|create account/.test(q)&&!signedIn)return target("/account/register",t("أنشئ حساب","Create an account"),t("أنشئ حساب عشان تحفظ طلبك وتتابعه من لوحة العميل.","Create an account to save and follow your request."));
  if(/دخول|حسابي|فاتور|متابع|ارسال.*ادار|invoice|my account|sign in|log in|track|submit/.test(q))return account();
  if(/دومين|نطاق|استضاف|domain|hosting/.test(q))return configure();
+ if(/فيديو|اعلان|video|promotional ad/.test(q))return target("/start",t("ابدأ طلب فيديو أو إعلان","Start a video or ad request"),t("اكتب فكرة الفيديو والجمهور والمدة واللغة المطلوبة عشان الفريق يراجع نطاق العمل والسعر.","Share the idea, audience, length and language for a reviewed production quote."));
  const valid=systems.filter(s=>s.slug.length<=100&&slugPattern.test(s.slug));
  const current=valid.find(s=>s.slug===context.systemSlug);
  const exact=q.length>=3?valid.find(s=>[normal(s.name),s.slug].some(n=>n.length>=3&&q.includes(n))):undefined;
  const aliases:Record<string,RegExp>={eyadaty:/عياد|دكتور|طبيب|clinic|doctor/,agzakhana:/صيدلي|صيدله|pharmacy/,supermarket:/سوبر|supermarket/,avocato:/محامي|محاماه|lawyer/};
  const picked=exact||valid.find(s=>aliases[s.slug]?.test(q))||current;
- const wantsPrice=/سعر|تكلف|كام|باق|اضاف|price|pricing|cost|quote|package|addon/.test(q);
+ const wantsPrice=/سعر|تكلف|كام|باق|اضاف|اضيف|price|pricing|cost|quote|package|add.?on|add features/.test(q);
  if(picked){
   const path="/catalog/"+picked.slug, same=picked.slug===current?.slug;
   if(wantsPrice||(same&&context.page==="system"))return target(path+"/pricing",t("شوف سعر النظام","Configure this system"),t("راجع أسعار النظام والإضافات المتاحة قبل ما تكمل الطلب.","Review available prices and add-ons before continuing."));
