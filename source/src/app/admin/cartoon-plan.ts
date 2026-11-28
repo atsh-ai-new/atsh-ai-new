@@ -30,7 +30,9 @@ export function performancePolicyFor(a:Animation):PerformancePolicy{
 
 export type Dialogue={id:string;speakerId:string;text:string;pronunciation:string;performance?:VoicePerformance;start:number};
 export type AudioSnapshot={id:string;revision:number;audio:string};
-export type Shot={sceneIndex:number;background:"studio"|"office"|"technology";placements:Placement[];dialogue:Dialogue[];artwork?:SceneArtwork;props?:PropArtwork[];screenTexts?:ScreenText[];effect?:AudioSnapshot};
+export type AssetEffectSource={kind:"hero";characterId:string;assetId:string}|{kind:"prop";assetId:string};
+export type SceneEffect=AudioSnapshot&{autoSource?:AssetEffectSource};
+export type Shot={sceneIndex:number;background:"studio"|"office"|"technology";placements:Placement[];dialogue:Dialogue[];artwork?:SceneArtwork;props?:PropArtwork[];screenTexts?:ScreenText[];effect?:SceneEffect};
 export const cameraDistances={wide:"بعيدة · المكان والجسم بالكامل",medium:"متوسطة · من الخصر لفوق",close:"قريبة · تركيز على أول متكلم"} as const;
 export const cameraAngles={front:"أمام",left:"إطار من الشمال",right:"إطار من اليمين",high:"إطار من أعلى",low:"إطار من أسفل"} as const;
 export type CameraDistance=keyof typeof cameraDistances;
