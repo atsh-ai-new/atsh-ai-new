@@ -57,6 +57,12 @@ export function validateCartoon(p:CartoonPlan):string[]{
 // Preserve the user's dialogue, never send the optional stage direction to TTS.
 export const quickMoveCues={left:"خطوة واحدة ناحية الشمال",right:"خطوة واحدة ناحية اليمين"} as const;
 export type QuickMove=""|keyof typeof quickMoveCues;
+export const QUICK_DIALOGUE_START=.3;
+// This is a conservative estimate from a preview, not a guarantee about a new take.
+export function quickDurationForPreview(duration:number):number|null{
+ if(!Number.isFinite(duration)||duration<=0)return null;
+ return Math.max(3,Math.ceil(duration+QUICK_DIALOGUE_START));
+}
 const quickDirection=/^\[([^\[\]]{1,160})\]\s*$/u;
 export function quickSpokenText(input:string){
  const lines=input.trim().split(/\r?\n/);
@@ -75,7 +81,7 @@ export function singleScriptPlan(character:Character,input:string,seconds:number
  const title=("مشهد "+character.name).slice(0,180);
  const plan=localPlan({product:title,audience:"",benefit:"",cta:"",style:"story",background:"office",seconds,castCount:1});
  const visual=(options.move?quickMoveCues[options.move]:direction?.[1].trim())||"لقطة كاملة ثابتة للشخصية";
- const l={id:newId("l"),speakerId:character.id,text,pronunciation:"",...(options.performance&&options.performance!=="natural"?{performance:options.performance}:{}),start:.3};
+ const l={id:newId("l"),speakerId:character.id,text,pronunciation:"",...(options.performance&&options.performance!=="natural"?{performance:options.performance}:{}),start:QUICK_DIALOGUE_START};
  return {...plan,concept:"لقطة من سيناريو مكتوب",musicAndSound:"الحوار فقط",scenes:[
    {...plan.scenes[0],seconds,visual,characters:character.name,script:text,sound:text,caption:"",camera:"wide",motion:"static"}
  ],animation:{...plan.animation,renderer:"layers-v1",music:false,subtitles:false,cast:[character],shots:[
