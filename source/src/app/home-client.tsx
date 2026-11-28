@@ -9,7 +9,7 @@ import { siteCopyEn, englishPackages, englishOptions, englishPrice } from "@/lib
 import { findSector } from "@/lib/sector-catalog";
 import { loadGuestWorkspace, loadAccountWorkspace, saveGuestWorkspace } from "@/lib/customer-workspace";
 import {normalizeCatalogSectors,resolvePlacement} from "@/lib/catalog-sectors";
-import SystemThumbnail from "@/components/system-thumbnail";
+import SystemThumbnail,{CatalogCoverCredit} from "@/components/system-thumbnail";
 import AddonPrice from "@/components/addon-price";
 import AddonGroups from "@/components/addon-groups";
 import type {CategorizedAddon} from "@/lib/addon-categories";
@@ -36,9 +36,9 @@ const obsoleteIdentityOptionCodes = new Set(["logo_design", "visual_identity"]);
 const builtInOptionCodes = new Set(["language", "logo", "brand", "writing", "seo", "booking", "contact", "analytics", "extra_page", "hosting", "domain_com", "domain_eg", "maintenance"]);
 
 function FeaturedLiveDemo({item,base,assetId}:{item:HomeCatalogItem;base:string;assetId?:string}){
- return <a href={base+"/catalog/"+encodeURIComponent(item.slug)+"?fullscreen=1&featuredHome=1"} style={{display:"block",overflow:"hidden",borderRadius:10}}>
+ return <><a href={base+"/catalog/"+encodeURIComponent(item.slug)+"?fullscreen=1&featuredHome=1"} style={{display:"block",overflow:"hidden",borderRadius:10}}>
  <SystemThumbnail slug={item.slug} name={item.name} assetId={assetId||item.previewAssetId} imageUrl={item.imageUrl}/>
- </a>;
+ </a><CatalogCoverCredit slug={item.slug} imageUrl={item.imageUrl} locale={base?"en":"ar"}/></>;
 }
 export default function HomePage({locale="ar",configuratorOnly=false,pricingOnly=false,initialConfig,initialPages,initialArabicReference,visitorCounts,isPreview=false}:{isPreview?:boolean;visitorCounts?:{monthly?:number;daily?:number};initialConfig?:SiteConfig;initialPages?:PageLink[];initialArabicReference?:Record<string,unknown>;locale?:"ar"|"en";configuratorOnly?:boolean;pricingOnly?:boolean}) {
   const isEnglish=locale==="en";
@@ -595,7 +595,7 @@ export default function HomePage({locale="ar",configuratorOnly=false,pricingOnly
             <div className="package-price">{item.price === null ? <><strong>{copy("customQuoteLabel")}</strong><small>{copy("customQuoteDescription")}</small></> : <><strong>{copy("packagePricePrefix")} <AddonPrice item={item.ownershipPrices?.copy??{price:item.price,list_price:item.list_price,discount_percent:item.discount_percent}} locale={locale}/></strong><small>{item.ownershipPrices?t("نسخة تشغيلية، مرة واحدة. الاستضافة منفصلة.","Licensed copy, one-time. Hosting billed separately."):copy("packagePriceFootnote")}</small></>}</div>
             <Link className={item.recommended ? "button package-cta" : "button button-outline package-cta"} href={`${isEnglish?"/en":""}/packages/${encodeURIComponent(item.id)}/pricing`} onClick={(event)=>{if(readPagePreview("home",locale)){event.preventDefault();setPackageId(item.id);setPages(item.includedPages??1);setShowConfigurator(true);setStep(1);window.location.hash="configurator";}}}>{t("تخصيص الباقة وحساب السعر","Customize package and calculate price")} ←</Link>
           </article>)}
-          {catalogStatus==="ready"&&visiblePackages.length<4&&(()=>{const config=isEnglish?arabicReference:contentData;const ids=Array.isArray(config?.packageSystemSlugs)?config.packageSystemSlugs as string[]:featuredSystems.slice(0,2).map(x=>x.slug);const base=isEnglish?"/en":"";const flags=config?.packageSystemVisibility;return [...new Set(ids.slice(0,2).filter((_,i)=>!Array.isArray(flags)||flags[i]!==false))].map(id=>featuredSystems.find(x=>x.slug===id)).filter((x):x is HomeCatalogItem=>!!x).slice(0,Math.min(2,4-visiblePackages.length)).map(item=><article key={"package-system-"+item.slug} className="package-card"><SystemThumbnail slug={item.slug} name={item.name} assetId={item.previewAssetId} imageUrl={item.imageUrl} height={125}/><span className="package-kicker">{t("نظام مخصص","Custom system")}</span><h3>{item.name}</h3><p>{item.description}</p><div className="package-price" style={{marginTop:"auto"}}>
+          {catalogStatus==="ready"&&visiblePackages.length<4&&(()=>{const config=isEnglish?arabicReference:contentData;const ids=Array.isArray(config?.packageSystemSlugs)?config.packageSystemSlugs as string[]:featuredSystems.slice(0,2).map(x=>x.slug);const base=isEnglish?"/en":"";const flags=config?.packageSystemVisibility;return [...new Set(ids.slice(0,2).filter((_,i)=>!Array.isArray(flags)||flags[i]!==false))].map(id=>featuredSystems.find(x=>x.slug===id)).filter((x):x is HomeCatalogItem=>!!x).slice(0,Math.min(2,4-visiblePackages.length)).map(item=><article key={"package-system-"+item.slug} className="package-card"><SystemThumbnail slug={item.slug} name={item.name} assetId={item.previewAssetId} imageUrl={item.imageUrl} height={125}/><CatalogCoverCredit slug={item.slug} imageUrl={item.imageUrl} locale={locale}/><span className="package-kicker">{t("نظام مخصص","Custom system")}</span><h3>{item.name}</h3><p>{item.description}</p><div className="package-price" style={{marginTop:"auto"}}>
             {typeof item.ownershipPrices?.copy?.price==="number"&&Number.isFinite(item.ownershipPrices.copy.price)&&item.ownershipPrices.copy.price>=0
              ?<><strong>{t("النسخة التشغيلية:","Licensed copy:")} <AddonPrice item={item.ownershipPrices.copy} locale={locale}/></strong><small>{t("سعر مرة واحدة، قبل الضرائب والإضافات.","One-time price, before taxes and add-ons.")}</small></>
              :typeof item.basePrice==="number"&&Number.isFinite(item.basePrice)&&item.basePrice>=0
