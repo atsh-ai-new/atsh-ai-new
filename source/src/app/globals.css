@@ -1139,3 +1139,7 @@ input,textarea,select,option,optgroup{font-weight:500}
 .admin-nav-caret{margin-inline-start:auto}
 .admin-active-workspace:not([hidden]){display:contents}
 .admin-active-workspace[hidden],.admin-nav-subitems[hidden]{display:none}
+.admin-visitor-overview-values{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.admin-visitor-overview-values>div{display:grid;gap:2px}
+.admin-analytics-report{display:grid;gap:12px;min-width:0}
+.admin-analytics-report .admin-content-title p{margin-block:4px}
