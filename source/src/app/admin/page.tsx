@@ -43,7 +43,7 @@ const nav: Array<{ id: View; label: string; icon: string }> = [
   { id: "pages", label: "صفحات المنصة", icon: "▧" }, { id: "works", label: "سجل الأعمال السابقة", icon: "▣" },
   { id: "options", label: "المنتجات", icon: "▦" },
   { id: "stores", label: "المتاجر", icon: "▣" },
-  { id: "content-studio", label: "منشئ المحتوى", icon: "✦" },
+  { id: "content-studio", label: "الاستوديو", icon: "✦" },
   { id: "videos", label: "فيديوهات المنصة", icon: "▶" },
   { id: "messages", label: "مركز المراسلات", icon: "✉" },
   { id: "journey", label: "المشاريع", icon: "◎" },
