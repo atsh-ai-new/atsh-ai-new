@@ -10,7 +10,8 @@ for(const lang of ["ar","en"] as const)test("visitor assistant guide and convers
  await page.route("**/api/catalog",async route=>route.fulfill({json:{packages:[],options:[],sharedOptions:[]}}));
  await page.route("**/api/visitor/assistant",async route=>{
   requests.push(route.request().postDataJSON());
-  if(requests.length===1)await route.fulfill({json:{answer:"Mock GPT reply",model:"gpt",automatedActions:false}});
+  if(requests.length===1)await route.fulfill({status:400,json:{error:"Invalid messages"}});
+  else if(requests.length===2)await route.fulfill({json:{answer:"Mock GPT reply",model:"gpt",automatedActions:false}});
   else await route.fulfill({status:503,json:{error:"Mock GPT unavailable"}});
  });
  await page.goto("/"+lang+"?private="+query);
@@ -36,6 +37,6 @@ for(const lang of ["ar","en"] as const)test("visitor assistant guide and convers
  expect(JSON.stringify(events)).not.toContain(secret);
  expect(JSON.stringify(events)).not.toContain(query);
  expect(JSON.stringify(requests)).not.toContain(query);
- expect(requests.map(r=>r.context)).toEqual([{page:"home"},{page:"home"}]);
+ expect(requests.map(r=>r.context)).toEqual([{page:"home"},undefined,{page:"home"}]);
  expect(events.some(e=>/^assistant_(http|network)_/.test(e.label))).toBe(false);
 });
