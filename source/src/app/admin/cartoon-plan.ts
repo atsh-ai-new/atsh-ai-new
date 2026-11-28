@@ -12,7 +12,9 @@ export type VoiceId="local-msa"|"egyptian-male"|"egyptian-female"|"egyptian-chil
 export type Voice = {voiceId?:VoiceId;engine:"tiny-ar-msa";pitch:number;speed:number;intonation:number};
 export type Character={id:string;name:string;skin:string;shirt:string;hairColor:string;hair:"short"|"long"|"bald";glasses:boolean;beard:boolean;voice:Voice;artwork?:ArtSnapshot};
 export type Placement={characterId:string;position:"left"|"center-left"|"center"|"center-right"|"right";expression:"neutral"|"happy"|"curious"|"serious";gesture:"idle"|"wave"|"point"|"explain";outfitId?:string;pose:"stand"|"sit"|"walk";action?:ArtAction};
-export type Dialogue={id:string;speakerId:string;text:string;pronunciation:string;start:number};
+export const performanceNames={natural:"طبيعي",horror:"رعب هادي",action:"أكشن",suspense:"تشويق"} as const;
+export type VoicePerformance=keyof typeof performanceNames;
+export type Dialogue={id:string;speakerId:string;text:string;pronunciation:string;performance?:VoicePerformance;start:number};
 export type AudioSnapshot={id:string;revision:number;audio:string};
 export type Shot={sceneIndex:number;background:"studio"|"office"|"technology";placements:Placement[];dialogue:Dialogue[];artwork?:SceneArtwork;props?:PropArtwork[];screenTexts?:ScreenText[];effect?:AudioSnapshot};
 export type Scene={seconds:number;visual:string;characters:string;lighting:string;script:string;caption:string;motion:"zoom-in"|"zoom-out"|"static";camera:string;props:string;sound:string};
@@ -55,20 +57,25 @@ export function validateCartoon(p:CartoonPlan):string[]{
 // Preserve the user's dialogue, never send the optional stage direction to TTS.
 export const quickMoveCues={left:"خطوة واحدة ناحية الشمال",right:"خطوة واحدة ناحية اليمين"} as const;
 export type QuickMove=""|keyof typeof quickMoveCues;
-export function singleScriptPlan(character:Character,input:string,seconds:number,options:{artwork?:SceneArtwork;move?:QuickMove}={}):CartoonPlan {
+const quickDirection=/^\[([^\[\]]{1,160})\]\s*$/u;
+export function quickSpokenText(input:string){
  const lines=input.trim().split(/\r?\n/);
- const direction=lines[0]?.match(/^\[([^\[\]]{1,160})\]\s*$/u);
+ if(quickDirection.test(lines[0]))lines.shift();
+ return lines.join(" ").replace(/\s+/gu," ").trim();
+}
+export function singleScriptPlan(character:Character,input:string,seconds:number,options:{artwork?:SceneArtwork;move?:QuickMove;performance?:VoicePerformance}={}):CartoonPlan {
+ const lines=input.trim().split(/\r?\n/);
+ const direction=lines[0]?.match(quickDirection);
  if(direction&&options.move)throw Error("حدد الحركة مرة واحدة: من القائمة أو بين القوسين.");
  if(options.move&&!character.artwork?.rig?.length)throw Error("الخطوة الجانبية تحتاج شخصية مجهزة بطبقات تحريك.");
- if(direction)lines.shift();
- const text=lines.join(" ").replace(/\s+/gu," ").trim();
+ const text=quickSpokenText(input);
  if(!character.artwork?.images.some(p=>p.pose==="stand"))throw Error("اختار شخصية بصورة وقوف من المكتبة.");
  if(!text||text.length>90||!/\p{Script=Arabic}/u.test(text)||/[A-Za-z[\]]/u.test(text))throw Error("اكتب جملة حوار بالعربي لحد 90 حرف. لو فيه توجيه، حطه بين [ ] في أول سطر لوحده.");
  if(!Number.isInteger(seconds)||seconds<3||seconds>8)throw Error("مدة اللقطة من 3 إلى 8 ثواني.");
  const title=("مشهد "+character.name).slice(0,180);
  const plan=localPlan({product:title,audience:"",benefit:"",cta:"",style:"story",background:"office",seconds,castCount:1});
  const visual=(options.move?quickMoveCues[options.move]:direction?.[1].trim())||"لقطة كاملة ثابتة للشخصية";
- const l={id:newId("l"),speakerId:character.id,text,pronunciation:"",start:.3};
+ const l={id:newId("l"),speakerId:character.id,text,pronunciation:"",...(options.performance&&options.performance!=="natural"?{performance:options.performance}:{}),start:.3};
  return {...plan,concept:"لقطة من سيناريو مكتوب",musicAndSound:"الحوار فقط",scenes:[
    {...plan.scenes[0],seconds,visual,characters:character.name,script:text,sound:text,caption:"",camera:"wide",motion:"static"}
  ],animation:{...plan.animation,renderer:"layers-v1",music:false,subtitles:false,cast:[character],shots:[
