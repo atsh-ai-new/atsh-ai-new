@@ -2,6 +2,7 @@
 import {useEffect,useMemo,useState,type CSSProperties} from "react";
 import Link from "next/link";
 import {themes,sectors} from "../../commerce-engine/src/themes.js";
+import {storeVisualIdentity} from "@/lib/store-visual-identity";
 import CommerceArt from "./commerce-preview-art";
 import {designNotes} from "@/lib/commerce-demo-data";
 import "./commerce-preview.css";
@@ -12,14 +13,15 @@ export function useCommerceOffer(){
 }
 type Theme=typeof themes[number];
 const variables=(t:Theme)=>({"--shop-accent":t.accent,"--shop-bg":t.bg,"--shop-ink":t.ink} as CSSProperties);
-export function ThemeThumbnail({theme}:{theme:Theme}){
- return <div aria-hidden="true" className={"commerce-thumb thumb-"+theme.layout} style={variables(theme)}><div className="ct-toolbar"><b>ATSH</b><span></span><i></i></div><div className="ct-home"><div className="ct-copy"><small>THE COLLECTION</small><strong>{theme.name.split(" · ")[0]}</strong><span>Discover now</span></div><div className="ct-art"><CommerceArt sector={theme.sector} accent={theme.accent}/></div></div><div className="ct-products">{[0,1,2].map(i=><div key={i}><CommerceArt sector={theme.sector} accent={theme.accent} index={i}/><span></span></div>)}</div></div>
+export function ThemeThumbnail({theme,storeVisual=false,en=false}:{theme:Theme;storeVisual?:boolean;en?:boolean}){
+ const visual=storeVisual?storeVisualIdentity(theme.id,en):undefined;
+ return <div aria-hidden="true" className={"commerce-thumb thumb-"+theme.layout} style={variables(theme)}><div className="ct-toolbar"><b>ATSH</b><span></span><i></i></div><div className="ct-home"><div className="ct-copy"><small>THE COLLECTION</small><strong>{visual?.name??theme.name.split(" · ")[0]}</strong><span>Discover now</span></div><div className="ct-art">{visual?<div className="ct-identity-photo" style={{backgroundImage:`url(${visual.photo})`}}/>:<CommerceArt sector={theme.sector} accent={theme.accent}/>}</div></div><div className="ct-products">{[0,1,2].map(i=><div key={i}><CommerceArt sector={theme.sector} accent={theme.accent} index={i}/><span></span></div>)}</div></div>
 }
 export default function CommerceLibrary({locale}:{locale:"ar"|"en"}){
  const en=locale==="en",base=en?"/en":"",t=(a:string,b:string)=>en?b:a;
  const [sector,setSector]=useState("all"),[query,setQuery]=useState(""),[layout,setLayout]=useState("all"),[page,setPage]=useState(1);
  const offer=useCommerceOffer();
- const filtered=useMemo(()=>themes.filter(x=>(sector==="all"||x.sector===sector)&&(layout==="all"||x.layout===layout)&&(!query||[x.name,x.sectorName,x.sector].join(" ").toLowerCase().includes(query.toLowerCase()))),[sector,layout,query]);
+ const filtered=useMemo(()=>themes.filter(x=>(sector==="all"||x.sector===sector)&&(layout==="all"||x.layout===layout)&&(!query||[x.name,x.sectorName,x.sector,storeVisualIdentity(x.id,en)?.name].join(" ").toLowerCase().includes(query.toLowerCase()))),[sector,layout,query,en]);
  const pages=Math.max(1,Math.ceil(filtered.length/12));
  return <main dir={en?"ltr":"rtl"} className="commerce-library">
   <header className="cl-top"><Link href={base||"/"} className="cl-brand">ATSH <b>AI</b></Link><Link href={base+"/catalog"}>{t("الأنظمة المخصصة","Custom systems")}</Link><Link href={(en?"":"/en")+"/stores"}>{en?"العربية":"English"}</Link></header>
@@ -28,7 +30,7 @@ export default function CommerceLibrary({locale}:{locale:"ar"|"en"}){
   <section id="store-designs" className="cl-section"><div className="cl-section-head"><div><small>{t("الخطوة الأولى","STEP 01")}</small><h2>{t("اختر هوية متجرك","Find your store identity")}</h2></div><span>{filtered.length} {t("تصميم","designs")}</span></div>
    <div className="cl-filters"><input type="search" aria-label={t("بحث التصاميم","Search designs")} placeholder={t("ابحث عن تصميم أو نشاط","Search designs or industries")} value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}}/><select aria-label={t("اتجاه التصميم","Design style")} value={layout} onChange={e=>{setLayout(e.target.value);setPage(1)}}><option value="all">{t("كل الاتجاهات","All styles")}</option>{Object.keys(designNotes).map(x=><option key={x} value={x}>{designNotes[x][en?1:0]}</option>)}</select></div>
    <div className="cl-sector-list"><button aria-pressed={sector==="all"} onClick={()=>{setSector("all");setPage(1)}}>{t("كل الأنشطة","All industries")}</button>{sectors.map(s=><button key={s.id} aria-pressed={sector===s.id} onClick={()=>{setSector(s.id);setPage(1)}}>{en?s.en:s.ar}</button>)}</div>
-   <div className="cl-grid">{filtered.slice((page-1)*12,page*12).map(x=><article className="cl-card" key={x.id}><Link href={base+"/stores/"+x.id} aria-label={t("معاينة ","Preview ")+x.name}><ThemeThumbnail theme={x}/></Link><div className="cl-card-body"><span>{en?sectors.find(s=>s.id===x.sector)?.en:x.sectorName}</span><h3>{x.name}</h3><p>{designNotes[x.layout][en?1:0]}</p><Link className="cl-card-link" href={base+"/stores/"+x.id}>{t("معاينة تفاعلية","Interactive preview")} ↗</Link></div></article>)}</div>
+   <div className="cl-grid">{filtered.slice((page-1)*12,page*12).map(x=><article className="cl-card" key={x.id}><Link href={base+"/stores/"+x.id} aria-label={t("معاينة ","Preview ")+x.name}><ThemeThumbnail theme={x} storeVisual en={en}/></Link><div className="cl-card-body"><span>{en?sectors.find(s=>s.id===x.sector)?.en:x.sectorName}</span><h3>{x.name}</h3>{storeVisualIdentity(x.id,en)&&<strong className="cl-identity-label">{storeVisualIdentity(x.id,en)?.name}</strong>}<p>{designNotes[x.layout][en?1:0]}</p><Link className="cl-card-link" href={base+"/stores/"+x.id}>{t("معاينة تفاعلية","Interactive preview")} ↗</Link></div></article>)}</div>
    {!filtered.length&&<p role="status">{t("لا توجد نتائج مطابقة.","No matching designs.")}</p>}
    <div className="cl-pagination"><button disabled={page<=1} onClick={()=>{setPage(p=>p-1);document.getElementById("store-designs")?.scrollIntoView()}}>{t("السابق","Previous")}</button><span>{page} / {pages}</span><button disabled={page>=pages} onClick={()=>{setPage(p=>p+1);document.getElementById("store-designs")?.scrollIntoView()}}>{t("التالي","Next")}</button></div>
   </section>
