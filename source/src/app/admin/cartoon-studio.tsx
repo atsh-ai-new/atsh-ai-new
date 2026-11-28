@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import VoiceIdentity from "./studio-voices";
 import {renderableOutfits,AssetPicker,assetUrl,encodeArt,type AssetEntry,type AssetData} from "./studio-assets";
-import {localPlan,singleScriptPlan,quickSpokenText,performanceNames,newCharacter,newId,slot,validateCartoon,type CartoonPlan,type Brief,type Character,type Placement,type Shot,type Dialogue,type ArtPose,type ArtImage,type SceneArtwork,type QuickMove,type VoicePerformance,type Voice} from "./cartoon-plan";
+import {localPlan,singleScriptPlan,quickDurationForPreview,quickSpokenText,performanceNames,newCharacter,newId,slot,validateCartoon,type CartoonPlan,type Brief,type Character,type Placement,type Shot,type Dialogue,type ArtPose,type ArtImage,type SceneArtwork,type QuickMove,type VoicePerformance,type Voice} from "./cartoon-plan";
 type Saved={id:string;title:string;status:string;source_filename:string;is_cartoon?:boolean;renderer?:string|null;has_video:boolean;production_plan:CartoonPlan;brief_markdown:string;progress?:string;productionError?:string;cancelRequested?:boolean};
 type Status={aiConfigured:boolean;characterVideoConfigured:boolean};
 const base="/api/admin/content-studio";
@@ -57,15 +57,16 @@ function Range({label,value,min,max,step,onChange}:{label:string;value:number;mi
 function ImageInput({label,disabled,onFile}:{label:string;disabled?:boolean;onFile:(file:File)=>void}){
  return <label className="admin-field">{label}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={disabled} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)onFile(file);}}/></label>;
 }
-function DeliveryPreview({voice,text,pronunciation="",performance,disabled}:{
- voice:Omit<Voice,"engine">;text:string;pronunciation?:string;performance:VoicePerformance;disabled?:boolean;
+function DeliveryPreview({voice,text,pronunciation="",performance,disabled,timing}:{
+ voice:Omit<Voice,"engine">;text:string;pronunciation?:string;performance:VoicePerformance;disabled?:boolean;timing?:{seconds:number;onExtend:(seconds:number)=>void};
 }){
  const [sample,setSample]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
+ const [duration,setDuration]=useState<number|null>(null);
  const request=useRef<AbortController|null>(null);
  const url=useRef("");
  useEffect(()=>()=>{request.current?.abort();if(url.current)URL.revokeObjectURL(url.current);},[]);
  const play=async()=>{
-  const ctrl=new AbortController();request.current=ctrl;setBusy(true);setMessage("");setSample("");
+  const ctrl=new AbortController();request.current=ctrl;setBusy(true);setMessage("");setSample("");setDuration(null);
   if(url.current){URL.revokeObjectURL(url.current);url.current="";}
   try{
    const r=await fetch(base+"/voice-preview",{method:"POST",credentials:"include",signal:ctrl.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({voiceId:voice.voiceId,pitch:voice.pitch,speed:voice.speed,intonation:voice.intonation,performance,text,pronunciation})});
@@ -75,8 +76,13 @@ function DeliveryPreview({voice,text,pronunciation="",performance,disabled}:{
   }catch(e){if(!ctrl.signal.aborted)setMessage(e instanceof Error?e.message:String(e));}
   finally{if(!ctrl.signal.aborted)setBusy(false);}
  };
+ const minimum=duration===null?null:quickDurationForPreview(duration);
  return <div className="admin-field"><button type="button" className="button button-outline" disabled={disabled||busy||!text.trim()||text.length>90||/[A-Za-z[\]]/u.test(pronunciation||text)} onClick={()=>void play()}>{busy?"جارٍ تجهيز الصوت…":"اسمع أداء الجملة"}</button>
- {message&&<small role="alert">{message}</small>}{sample&&<audio aria-label="معاينة أداء الجملة" controls src={sample} style={{width:"100%"}}/>}</div>;
+ {message&&<small role="alert">{message}</small>}{sample&&<audio aria-label="معاينة أداء الجملة" controls preload={timing?"metadata":undefined} onLoadedMetadata={timing?e=>setDuration(e.currentTarget.duration):undefined} src={sample} style={{width:"100%"}}/>}
+ {timing&&minimum!==null&&minimum>timing.seconds&&<div role="status">
+  <small>{minimum<=8?`المعاينة دي محتاجة لقطة ${minimum} ثواني على الأقل.`:"المعاينة دي أطول من حد اللقطة السريعة. اختصر الجملة أو وزع الكلام على مشاهد."}</small>
+  {minimum<=8&&<button type="button" className="button button-outline" disabled={disabled} onClick={()=>timing.onExtend(minimum)}>اضبط المدة على {minimum} ثواني</button>}
+ </div>}</div>;
 }
 export default function CartoonStudio(){
  const [brief,setBrief]=useState<Brief>(defaults),[plan,setPlan]=useState<CartoonPlan|null>(null),[draft,setDraft]=useState<Saved|null>(null),[items,setItems]=useState<Saved[]>([]),[service,setService]=useState<Status>({aiConfigured:false,characterVideoConfigured:false}),[step,setStep]=useState(0),[active,setActive]=useState(0),[busy,setBusy]=useState(false),[msg,setMsg]=useState(""),[error,setError]=useState(""),[dirty,setDirty]=useState(false),[consent,setConsent]=useState(false),[video,setVideo]=useState(""),[ideaFile,setIdeaFile]=useState<File|null>(null);
@@ -156,7 +162,7 @@ export default function CartoonStudio(){
  {quickAsset?.payload.rig?.length?<Select label="حركة الشخصية" value={quickMove} choices={{"":"وقوف وحديث",left:"خطوة واحدة ناحية يسار الشاشة",right:"خطوة واحدة ناحية يمين الشاشة"}} onChange={setQuickMove}/>:null}
  <label className="admin-field cartoon-wide">السيناريو<textarea rows={3} maxLength={255} value={quickScript} onChange={e=>setQuickScript(e.target.value)} placeholder="ممكن نبدأ مع بعض؟"/></label>
  {hasPerformance&&<><Select label="طريقة إلقاء الحوار" value={quickPerformance} choices={performanceNames} onChange={setQuickPerformance}/>
- {quickAsset&&<DeliveryPreview key={JSON.stringify([quickVoice,quickScript,quickPerformance])} voice={quickVoice} text={quickSpokenText(quickScript)} performance={quickPerformance} disabled={locked}/>}</>}
+ {quickAsset&&<DeliveryPreview key={JSON.stringify([quickVoice,quickScript,quickPerformance])} voice={quickVoice} text={quickSpokenText(quickScript)} performance={quickPerformance} disabled={locked} timing={{seconds:quickSeconds,onExtend:setQuickSeconds}}/>}</>}
  </fieldset><button className="button button-outline" disabled={locked||!quickAsset||!quickScript.trim()||(quickLocation==="library"&&!quickBackdrop)} onClick={quick}>جهز اللقطة للمراجعة</button></section>}
  {step===0&&<section className="admin-content-card cartoon-panel"><h3>01 / اكتب فكرة الإعلان</h3><p>حدد البيانات الأساسية. المقترح المجاني يستخدم قوالب محلية؛ النموذج النصي المتصل اختياري ويستخدم رصيد API.</p><fieldset disabled={locked} className="cartoon-grid"><label className="admin-field cartoon-wide">المنتج أو فكرة الإعلان<textarea rows={3} maxLength={180} value={brief.product} onChange={e=>setField("product",e.target.value)} placeholder="مثال: منصة لإدارة مشروعك"/></label><label className="admin-field">الجمهور المستهدف<input maxLength={240} value={brief.audience} onChange={e=>setField("audience",e.target.value)}/></label><label className="admin-field">القيمة أو الميزة الرئيسية<input maxLength={240} value={brief.benefit} onChange={e=>setField("benefit",e.target.value)}/></label><label className="admin-field">دعوة الإجراء<input maxLength={28} value={brief.cta} onChange={e=>setField("cta",e.target.value)}/></label><Select label="القالب الإعلاني" value={brief.style} choices={{story:"قصة قصيرة",problem:"مشكلة وحل",intro:"تعريف بالخدمة"}} onChange={v=>setField("style",v)}/><Select label="الخلفية" value={brief.background} choices={bg} onChange={v=>setField("background",v)}/><label className="admin-field">المدة<select value={brief.seconds} onChange={e=>setField("seconds",Number(e.target.value))}>{[8,12,16,24,32].map(n=><option key={n} value={n}>{n} ثانية</option>)}</select></label><label className="admin-field">عدد الشخصيات<select value={brief.castCount} onChange={e=>setField("castCount",Number(e.target.value))}>{[1,2,3,4].map(n=><option key={n}>{n}</option>)}</select></label></fieldset><div className="cartoon-actions"><button className="button" disabled={locked} onClick={local}>اقترح خطة مجانية</button></div><details className="cartoon-advanced"><summary>تخطيط إبداعي اختياري باستخدام النموذج الحالي</summary><label className="admin-field">ملف تكليف (اختياري)<input type="file" accept=".pdf,.doc,.docx,.txt,.md,.csv,.xlsx,.pptx" onChange={e=>setIdeaFile(e.target.files?.[0]||null)}/></label><label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> أوافق على إرسال الفكرة أو الملف إلى OpenAI واستخدام رصيد API.</label><button className="button button-outline" disabled={locked||!service.aiConfigured||!consent||(!ideaFile&&brief.product.length<2)} onClick={()=>void ai()}>ولّد الفكرة والمشاهد والحوار</button></details></section>}
  {plan&&step>0&&<><section className="cartoon-project-summary"><strong>{plan.title}</strong><span>{plan.animation.cast.length} شخصيات</span><span>{plan.scenes.length} مشاهد</span><span>{plan.scenes.reduce((n,s)=>n+s.seconds,0)} ثانية</span>{dirty&&<small>تعديلات لم تُحفظ</small>}</section>
