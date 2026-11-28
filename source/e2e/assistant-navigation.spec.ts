@@ -1,0 +1,41 @@
+import {expect,test} from "@playwright/test";
+
+for(const lang of ["ar","en"] as const)test("visitor assistant guide and conversation milestones: "+lang,async({page})=>{
+ const en=lang==="en";
+ const secret="PRIVATE_MESSAGE_X921",query="PRIVATE_QUERY_X374";
+ const events:Array<{kind:string;label:string;path:string;visitId:string}>=[];
+ const requests:Array<{context:unknown}>=[];
+ await page.route("**/api/visitor/analytics",async route=>{events.push(route.request().postDataJSON());await route.fulfill({status:204});});
+ await page.route("**/api/site-content/catalog?**",async route=>route.fulfill({json:{page:{content:{items:[{slug:"eyadaty",name:"عيادتي",sectorId:"health",category:"الصحة",published:true}],sectors:[{id:"health",name:"الصحة",isPublished:true,subcategories:[]}]}}}}));
+ await page.route("**/api/catalog",async route=>route.fulfill({json:{packages:[],options:[],sharedOptions:[]}}));
+ await page.route("**/api/visitor/assistant",async route=>{
+  requests.push(route.request().postDataJSON());
+  if(requests.length===1)await route.fulfill({json:{answer:"Mock GPT reply",model:"gpt",automatedActions:false}});
+  else await route.fulfill({status:503,json:{error:"Mock GPT unavailable"}});
+ });
+ await page.goto("/"+lang+"?private="+query);
+ await expect.poll(()=>events.some(event=>event.kind==="page")).toBe(true);
+ await page.getByRole("button",{name:en?"Open assistant":"فتح المساعد الذكي",exact:true}).click();
+ const actions=()=>events.filter(e=>e.kind==="result"&&e.label.startsWith("assistant_"));
+ await expect.poll(()=>actions().map(e=>e.label)).toEqual(["assistant_open"]);
+ const dialog=page.getByRole("dialog",{name:en?"ATSH AI assistant":"مساعد ATSH AI الإرشادي"});
+ const input=dialog.getByRole("textbox");
+ const send=()=>dialog.getByRole("button",{name:en?"Send":"إرسال",exact:true});
+ await expect(send()).toBeDisabled();
+ await input.fill(secret);
+ await send().click();
+ await expect(dialog.getByText("Mock GPT reply",{exact:true})).toBeVisible();
+ await expect.poll(()=>actions().map(e=>e.label)).toEqual(["assistant_open","assistant_message_sent","assistant_gpt_replied"]);
+ await input.fill(en?"clinic price":"سعر عيادتي");
+ await send().click();
+ const link=dialog.getByRole("link",{name:en?"Configure this system":"شوف سعر النظام"});
+ await expect(link).toHaveAttribute("href",(en?"/en":"")+"/catalog/eyadaty/pricing");
+ await expect.poll(()=>actions().map(e=>e.label)).toEqual(["assistant_open","assistant_message_sent","assistant_gpt_replied","assistant_message_sent","assistant_fallback"]);
+ expect(new Set(actions().map(e=>e.visitId)).size).toBe(1);
+ expect(actions().every(e=>e.path===(en?"/en/":"/"))).toBe(true);
+ expect(JSON.stringify(events)).not.toContain(secret);
+ expect(JSON.stringify(events)).not.toContain(query);
+ expect(JSON.stringify(requests)).not.toContain(query);
+ expect(requests.map(r=>r.context)).toEqual([{page:"home"},{page:"home"}]);
+ expect(events.some(e=>/^assistant_(http|network)_/.test(e.label))).toBe(false);
+});
