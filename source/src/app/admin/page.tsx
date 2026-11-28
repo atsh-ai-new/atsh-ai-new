@@ -56,7 +56,7 @@ const adminGroups: Array<{label:string;views:View[];showChildren?:boolean}>= [
  {label:"المراسلات",views:["messages"]},
  {label:"العملاء",views:["inbox","journey"]},
  {label:"محتوى المنصة",views:["pages","options","stores"],showChildren:true},
- {label:"فيديو",views:["content-studio","videos"],showChildren:true},
+ {label:"الاستوديو",views:["content-studio","videos"],showChildren:true},
  {label:"الفريق",views:["team"]},
  {label:"المساعد الذكي",views:["assistant-knowledge"]}
 ];
