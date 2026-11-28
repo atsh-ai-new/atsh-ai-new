@@ -6,16 +6,16 @@ import Link from "next/link";
 import {sectorTemplates,type SectorTemplate} from "@/lib/sector-catalog";
 import {normalizeCatalogSectors,resolvePlacement,type CatalogSector} from "@/lib/catalog-sectors";
 import {loadGuestWorkspace,saveGuestWorkspace} from "@/lib/customer-workspace";
-import SystemThumbnail from "@/components/system-thumbnail";
+import SystemThumbnail,{CatalogCoverCredit} from "@/components/system-thumbnail";
 import {ThemeThumbnail} from "@/components/commerce-library";
 import {themes} from "../../commerce-engine/src/themes.js";
 import {englishCatalogSectors,englishTemplateLabel,englishTemplateFeatures} from "@/lib/sector-en";
 type Item=SectorTemplate&{published?:boolean;archived?:boolean;sortOrder?:number;imageUrl?:string;previewUrl?:string;previewHtml?:string;hasPreviewHtml?:boolean;previewAssetId?:string;sectorId?:string;subcategoryId?:string;basePrice?:number|null;ownershipPrices?:import("@/components/ownership-selector").OwnershipPrices|null};
 function GalleryDemo({item,base,title}:{item:Item;base:string;title:string}){
  if(item.slug==="commerce-engine")return <Link href={base+"/stores"} aria-label={title}><ThemeThumbnail theme={themes.find(t=>t.id==="fashion-atelier")!}/></Link>;
- return <Link prefetch={false} href={`${base}/catalog/${encodeURIComponent(item.slug)}?fullscreen=1`} aria-label={title} style={{display:"block",overflow:"hidden",borderRadius:12}}>
+ return <><Link prefetch={false} href={`${base}/catalog/${encodeURIComponent(item.slug)}?fullscreen=1`} aria-label={title} style={{display:"block",overflow:"hidden",borderRadius:12}}>
  <SystemThumbnail slug={item.slug} name={item.name} assetId={item.previewAssetId} imageUrl={item.imageUrl}/>
- </Link>;
+ </Link><CatalogCoverCredit slug={item.slug} imageUrl={item.imageUrl} locale={base?"en":"ar"}/></>;
 }
 const defaults:Item[]=sectorTemplates.map((s,i)=>({...s,published:true,sortOrder:i*10}));
 export default function CatalogPage({locale="ar",initialCatalog}:{locale?:"ar"|"en";initialCatalog?:{items:Item[];sectors:CatalogSector[]}}){const en=locale==="en";const base=en?"/en":"";const t=(ar:string,english:string)=>en?english:ar;

@@ -3,7 +3,8 @@ const productionCovers:Record<string,{cover:string;replaces?:string;position:str
  naghma:{cover:"naghma-headphones.webp",replaces:"/api/site-media/f3285ad7-0c89-40f3-ad95-ecb449393f38",position:"center",contain:true},
  mosla:{cover:"waselni-vehicles.webp",position:"center 52%"},
  nabd:{cover:"nabd-ecg.svg",replaces:"/api/site-media/56f2dfce-9c59-45a2-8f02-5a5982d05402",position:"center"},
- liqaa:{cover:"liqaa-cafe-chat.webp",replaces:"/api/site-media/bde64254-08e8-4eb4-a92b-79e86baa1fee",position:"center 52%"}
+ liqaa:{cover:"liqaa-cafe-chat.webp",replaces:"/api/site-media/bde64254-08e8-4eb4-a92b-79e86baa1fee",position:"center 52%"},
+ avocato:{cover:"avocato-high-court.webp",replaces:"/api/site-media/557b5f57-e5e8-4d7b-858b-631e4b8d5dbf",position:"center"}
 };
 
 /** Only replaces the old production cover or fills a blank; future admin covers win. */

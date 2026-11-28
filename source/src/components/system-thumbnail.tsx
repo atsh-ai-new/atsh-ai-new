@@ -14,3 +14,12 @@ export default function SystemThumbnail({slug,name,assetId,imageUrl,height=156}:
  if(valid)return <div role="status" style={{height,display:"grid",placeItems:"center",background:"#f4f7fa",borderRadius:11}}>جارٍ تجهيز صورة المعاينة…</div>;
  return <CatalogCardPreview slug={slug} name={name}/>;
 }
+
+export function CatalogCoverCredit({slug,imageUrl,locale="ar"}:{slug:string;imageUrl?:string;locale?:"ar"|"en"}){
+ if(slug!=="avocato"||!catalogCardCover(slug,imageUrl))return null;
+ const en=locale==="en";
+ return <small style={{display:"block",fontSize:11,color:"#526278",lineHeight:1.4,marginTop:4}}>
+  <a href="https://commons.wikimedia.org/wiki/File:Egyptian_High_Court_of_Justice.jpg">{en?"High Court photo":"صورة دار القضاء العالي"}: Bastique</a>
+  {" · "}<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>{en?" · Cropped":" · صورة مقتصة"}
+ </small>;
+}
