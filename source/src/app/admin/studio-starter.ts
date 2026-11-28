@@ -3,7 +3,44 @@ export const locations={restaurant:"مطعم / كافيه",school:"مدرسة / 
 export type LocationType=keyof typeof locations;
 type ArtFile={pose:ArtPose;file:string};
 type Starter={kind:"background"|"hero"|"prop";category:string;name:string;locationType?:LocationType;files:ArtFile[];voiceId?:VoiceId;outfits?:{name:string;files:ArtFile[]}[]};
+// Paired, independently composed source plates. IDs identify snapshots embedded in plans.
+export const cinematicSets={
+ workshop:{name:"ورشة القاهرة وقت الغروب",type:"workshop",frames:{
+   "9:16":{id:"e137cedd-0f84-4369-b275-260d69148fd8",file:"cairo-workshop-dusk.webp"},
+   "16:9":{id:"94090b4f-e7fa-4e71-85f8-0ae76861c763",file:"cairo-workshop-dusk-wide.webp"},
+ }},
+ clinic:{name:"استقبال عيادة القاهرة",type:"clinic",frames:{
+   "9:16":{id:"72a4dca4-dc6a-5a3c-8359-a2107a13bab9",file:"visual-07-clinic-portrait.webp"},
+   "16:9":{id:"ed7f2fc9-2ff7-5fa2-9277-b70fce353816",file:"visual-07-clinic-wide.webp"},
+ }},
+ shop:{name:"متجر الحي",type:"shop",frames:{
+   "9:16":{id:"560630ba-9beb-56a5-96fd-bbf9384645b8",file:"visual-07-shop-portrait.webp"},
+   "16:9":{id:"cb095e10-ac10-5e2f-b693-5c6f968568e9",file:"visual-07-shop-wide.webp"},
+ }},
+ classroom:{name:"فصل مدرسة مصرية",type:"school",frames:{
+   "9:16":{id:"b178f933-01a3-57e8-acb0-653ec33687e1",file:"visual-07-classroom-portrait.webp"},
+   "16:9":{id:"88d897e6-7b00-55fe-9118-d04b07970191",file:"visual-07-classroom-wide.webp"},
+ }},
+ street:{name:"شارع قاهري وقت العصر",type:"street",frames:{
+   "9:16":{id:"93b35494-3f35-56a2-b046-3620f6bc8c57",file:"visual-07-street-portrait.webp"},
+   "16:9":{id:"01bdaf68-8fc1-505b-9528-9974dda45b4f",file:"visual-07-street-wide.webp"},
+ }},
+} as const;
+export type CinematicSet=keyof typeof cinematicSets;
+export const setKeys=Object.keys(cinematicSets) as CinematicSet[];
+export const cinematicSetChoices=Object.fromEntries(setKeys.map(key=>[key,cinematicSets[key].name])) as Record<CinematicSet,string>;
+export function cinematicSetForSnapshot(id:string|undefined):CinematicSet|undefined {
+ return setKeys.find(key=>Object.values(cinematicSets[key].frames).some(frame=>frame.id===id));
+}
+const cinematicBackgrounds:Starter[]=setKeys.filter(key=>key!=="workshop").flatMap(key=>
+ (["9:16","16:9"] as const).map(format=>({kind:"background",category:"background",locationType:cinematicSets[key].type,
+ name:cinematicSets[key].name+(format==="9:16"?" (رأسي)":" (أفقي)"),
+ files:[{pose:"stand",file:cinematicSets[key].frames[format].file}]}))
+);
 const catalog:Starter[]= [
+  ...cinematicBackgrounds,
+  {kind:"hero",category:"human",name:"نور | قوالب الوضعيات الثابتة",
+   files:(["stand","sit","explain","point","wave"] as const).map(pose=>({pose,file:"visual-07-nour-"+pose+".webp"}))},
   {
     "kind": "background",
     "category": "background",
