@@ -4,6 +4,7 @@ export type RigPart="torso"|"head"|"left-arm"|"right-arm"|"left-leg"|"right-leg"
 export type RigLayer={part:RigPart;image:string;pivotX:number;pivotY:number};
 export type Outfit={id:string;name:string;images:ArtImage[];rig?:RigLayer[]};
 export type ArtSnapshot={id:string;revision:number;images:ArtImage[];rig?:RigLayer[];outfits?:Outfit[]};
+export type StudioFormat="9:16"|"16:9";
 export type SceneArtwork={id:string;revision:number;image:string;mode:"background"|"full";framing?:"fit"|"fill"};
 export type PropArtwork={id:string;revision:number;image:string;x:number;y:number;size:number;foreground:boolean;stateImage?:string;motion?:"static"|"open"|"close"|"drive";motionStart?:number};
 export type ScreenText={text:string;start:number;end:number;position:"top"|"middle"|"bottom"};
@@ -77,7 +78,7 @@ export function quickSpokenText(input:string){
  if(quickDirection.test(lines[0]))lines.shift();
  return lines.join(" ").replace(/\s+/gu," ").trim();
 }
-export function singleScriptPlan(character:Character,input:string,seconds:number,options:{artwork?:SceneArtwork;move?:QuickMove;performance?:VoicePerformance}={}):CartoonPlan {
+export function singleScriptPlan(character:Character,input:string,seconds:number,options:{artwork?:SceneArtwork;move?:QuickMove;performance?:VoicePerformance;format?:StudioFormat}={}):CartoonPlan {
  const lines=input.trim().split(/\r?\n/);
  const direction=lines[0]?.match(quickDirection);
  if(direction&&options.move)throw Error("حدد الحركة مرة واحدة: من القائمة أو بين القوسين.");
@@ -90,7 +91,7 @@ export function singleScriptPlan(character:Character,input:string,seconds:number
  const plan=localPlan({product:title,audience:"",benefit:"",cta:"",style:"story",background:"office",seconds,castCount:1});
  const visual=(options.move?quickMoveCues[options.move]:direction?.[1].trim())||"لقطة كاملة ثابتة للشخصية";
  const l={id:newId("l"),speakerId:character.id,text,pronunciation:"",...(options.performance&&options.performance!=="natural"?{performance:options.performance}:{}),start:QUICK_DIALOGUE_START};
- return {...plan,concept:"لقطة من سيناريو مكتوب",musicAndSound:"الحوار فقط",scenes:[
+ return {...plan,campaign:{...plan.campaign,format:options.format||"9:16"},concept:"لقطة من سيناريو مكتوب",musicAndSound:"الحوار فقط",scenes:[
    {...plan.scenes[0],seconds,visual,characters:character.name,script:text,sound:text,caption:"",camera:"wide",motion:"static"}
  ],animation:{...plan.animation,renderer:"layers-v1",music:false,subtitles:false,cast:[character],shots:[
    {...plan.animation.shots[0],artwork:options.artwork,placements:[{characterId:character.id,position:"center",expression:"neutral",gesture:"idle",pose:"stand",action:"stand"}],dialogue:[l]}

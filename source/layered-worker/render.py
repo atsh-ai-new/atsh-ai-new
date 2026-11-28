@@ -1,10 +1,11 @@
 """CPU-only layered compositor. Artwork is prepared, never generated per frame."""
 import base64, io, math, os, subprocess, tempfile, wave, array, sys
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from grounded_step import direction, named_cue, Step
 from speech_motion import aperture, at as aperture_at, mouth_overlay
 FPS=25
+WORKSHOP_WIDE_ID="94090b4f-e7fa-4e71-85f8-0ae76861c763"
 SLOTS={"left":.18,"center-left":.38,"center":.5,"center-right":.62,"right":.82}
 FONT=os.environ.get("STUDIO_FONT","/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 def img(data):
@@ -177,6 +178,50 @@ def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,
         elif gesture!="idle":pose=pictures.get(gesture,stand) # Hold complete illustrated pose; never crossfade incompatible silhouettes.
         if amp>.15 and action=="stand" and gesture=="idle":pose=pictures.get("talk-open",pose) # Avoid translucent double faces and limbs.
         place(canvas,pose,x,y,height)
+def contact_shadows(size,scene,shot,actors,grounded):
+    art=shot.get("artwork") or {}
+    if art.get("id")!=WORKSHOP_WIDE_ID or art.get("mode")!="background" or size[0]<size[1] or scene.get("camera")=="medium":return []
+    w,h=size; marks=[]
+    def patch(span):
+        # A compact soft contact, not a long cast shadow or a reflective floor.
+        sw=max(12,round(span));sh=max(7,round(h*.016))
+        im=Image.new("RGBA",(sw,sh));d=ImageDraw.Draw(im)
+        d.ellipse((sw*.07,sh*.27,sw*.93,sh*.72),fill=(39,26,18,126))
+        return im.filter(ImageFilter.GaussianBlur(max(1,sh*.14)))
+    for placement,pictures,_ in actors:
+        if (placement.get("action") or placement.get("pose") or "stand")!="stand" or placement.get("gesture")!="idle":continue
+        x=SLOTS[placement["position"]]*w
+        step=grounded.get(placement["characterId"])
+        if step:
+            floor=h*.87-step.size[1];origin=x-step.size[0]/2
+            for i,leg in enumerate(step.legs):
+                # Sample the sole rather than center of the ankle joint.
+                m=leg.im.getchannel("A").crop((0,max(0,leg.bottom-7),step.size[0],leg.bottom)).getbbox()
+                if m:
+                    marks.append((origin+(m[0]+m[2]-1)/2,floor+leg.bottom,patch((m[2]-m[0])*1.7),step,i))
+        else:
+            still=pictures["stand"];rw,rh=actor_dimensions(size,still,len(actors))
+            mask=still.getchannel("A").point(lambda a:255 if a>=80 else 0); b=mask.getbbox()
+            if not b:continue
+            m=mask.crop((0,max(0,b[3]-int(still.height*.05)),still.width,b[3])).getbbox()
+            if m:
+                center=x-rw/2+(m[0]+m[2])*rw/(2*still.width)
+                floor=h*.87-rh+b[3]*rh/still.height
+                marks.append((center,floor,patch(max(rw*.15,(m[2]-m[0])*rw/still.width)*1.16),None,0))
+    return marks
+
+def draw_contacts(canvas,marks,t):
+    for x,y,shadow,step,i in marks:
+        im=shadow
+        if step:
+            dx,dy=step.pose(t)[1][i];x+=dx
+            if dy<-.5:
+                # Shadow stays on the floor as the foot lifts and fades up.
+                im=shadow.copy()
+                factor=max(.22,1+dy/(step.h*.029))
+                im.putalpha(shadow.getchannel("A").point(lambda a:round(a*factor)))
+        canvas.alpha_composite(im,(round(x-im.width/2),round(y-im.height*.46)))
+
 def label(canvas,text,position):
     if not text:return
     d=ImageDraw.Draw(canvas);w,h=canvas.size;f=ImageFont.truetype(FONT,max(22,int(w*.037)))
@@ -195,6 +240,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
         actors=[] if full else [(p,*art_for(next(c for c in a["cast"] if c["id"]==p["characterId"]),p)) for p in shot["placements"]]
         voice_tracks={l["id"]:aperture(v) for l,_,_,v in lines} if any(rig for _,_,rig in actors) else None
         grounded=resolve_grounded(size,scene,shot,actors,{c["id"]:c.get("name","") for c in a["cast"]})
+        contacts=contact_shadows(size,scene,shot,actors,grounded)
         props=[(p,img(p["image"]),img(p["stateImage"]) if p.get("stateImage") else None) for p in shot.get("props",[])]
         out=folder/("scene-"+str(shot["sceneIndex"])+".mp4")
         cmd=["ffmpeg","-nostdin","-loglevel","error","-y","-f","rawvideo","-pix_fmt","rgba","-s",f"{size[0]}x{size[1]}","-r",str(FPS),"-i","-","-an","-c:v","libx264","-threads","2","-preset","veryfast","-crf","23","-pix_fmt","yuv420p",str(out)]
@@ -212,8 +258,9 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
                             k=min(1,dt/.45);im=blend(im,state,k if motion=="open" else 1-k)
                         height=min(h*p["size"],w*p["size"]*im.height/im.width);place(c,im,w*x,h*p["y"],height)
                 draw_props(False)
+                draw_contacts(c,contacts,t)
                 medium=scene.get("camera")=="medium" and not full and len(actors)<=2
-                for p,pics,rig in actors:actor(c,p,pics,rig,speech_at(lines,p["characterId"],t,a["mouthIntensity"],voice_tracks if rig else None),t,scene["seconds"],len(actors),medium,grounded.get(p["characterId"]),hold_floor=bool(grounded) and len(actors)==2)
+                for p,pics,rig in actors:actor(c,p,pics,rig,speech_at(lines,p["characterId"],t,a["mouthIntensity"],voice_tracks if rig else None),t,scene["seconds"],len(actors),medium,grounded.get(p["characterId"]),hold_floor=bool(contacts) or bool(grounded) and len(actors)==2)
                 draw_props(True)
                 # Medium presentation framing, focused on faces and upper bodies.
                 if medium:
