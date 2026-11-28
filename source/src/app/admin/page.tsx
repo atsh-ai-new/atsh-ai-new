@@ -8,7 +8,7 @@ import {addonCategories,categoryFor,groupAddons,type AddonCategoryCode,type Addo
 import { formatEgp } from "@/lib/catalog";
 import { siteCopyDefaults, siteCopyFields } from "@/lib/site-copy";
 import ContentManager from "./content-manager";
-import VisitorAnalyticsPanel from "./visitor-analytics";
+import VisitorAnalyticsPanel, {VisitorAnalyticsOverview} from "./visitor-analytics";
 import VideoManager from "./video-manager";
 import { createPagePreviewUrl } from "@/lib/page-preview";
 import CatalogManager from "./catalog-manager";
@@ -21,7 +21,7 @@ import CommercialManager from "./commercial-manager";
 import CommerceManager from "./commerce-manager";
 
 type Role = "owner" | "admin" | "editor" | "sales" | "viewer";
-type View = "videos" | "messages" | "overview" | "integrations" | "assistant-knowledge" | "content" | "pages" | "works" | "content-studio" | "journey" | "commercial" | "options" | "stores" | "theme" | "inbox" | "team" | "audit";
+type View = "videos" | "messages" | "overview" | "visitor-analytics" | "integrations" | "assistant-knowledge" | "content" | "pages" | "works" | "content-studio" | "journey" | "commercial" | "options" | "stores" | "theme" | "inbox" | "team" | "audit";
 type Package = { ownershipPrices?:import("@/components/ownership-selector").OwnershipPrices|null; list_price?:number|string;initial_price?:number|string;discount_percent?:number|string; id: string; name: string; tagline: string; description: string; price: number | string; currency: string; features: string[]; is_featured: boolean; is_custom_quote: boolean; is_published: boolean; sort_order: number; visibility: "both" | "packages" | "systems" };
 type Option = { list_price?:number|string;discount_percent?:number|string;initial_price?:number|string;initial_pricing_type?:Option["pricing_type"];initial_unit_label?:string;category_code?:AddonCategoryCode;category_sort_order?:number; id: string; package_id: string; code: string; name: string; description: string; price: number | string; pricing_type: "fixed" | "monthly" | "yearly" | "per_page"; unit_label: string; is_required: boolean; is_active: boolean; sort_order: number; visibility: "both" | "packages" | "systems" };
 type Order = { id: string; reference: string; customer_name: string; phone: string; email: string | null; status: string; currency: string; total: number | string; created_at: string; assigned_to: string | null; assigned_to_name: string | null; package_name: string | null; notes?: string; linked_project_id?: string | null; snapshot?: { package?: { name?: string }; options?: Array<{ name: string; quantity?: number; lineTotal?: number }> } };
@@ -39,7 +39,7 @@ type PackageDraft = { name: string; tagline: string; description: string; price:
 type OptionDraft = { categoryCode:AddonCategoryCode;sortOrder:number; packageId: string; code: string; name: string; description: string; price: string; pricingType: Option["pricing_type"]; unitLabel: string; isRequired: boolean; isActive: boolean; visibility: "both" | "packages" | "systems" };
 
 const nav: Array<{ id: View; label: string; icon: string }> = [
-  { id: "overview", label: "نظرة عامة", icon: "◫" }, { id: "integrations", label: "حالة الربط", icon: "🔌" }, { id:"assistant-knowledge",label:"تعريفات GPT والردود",icon:"✦" }, { id: "content", label: "تعديل المحتوى", icon: "▤" },
+  { id: "overview", label: "نظرة عامة", icon: "◫" }, { id: "visitor-analytics", label: "تحليل الزوار", icon: "◷" }, { id: "integrations", label: "حالة الربط", icon: "🔌" }, { id:"assistant-knowledge",label:"تعريفات GPT والردود",icon:"✦" }, { id: "content", label: "تعديل المحتوى", icon: "▤" },
   { id: "pages", label: "صفحات المنصة", icon: "▧" }, { id: "works", label: "سجل الأعمال السابقة", icon: "▣" },
   { id: "options", label: "المنتجات", icon: "▦" },
   { id: "stores", label: "المتاجر", icon: "▣" },
@@ -53,6 +53,7 @@ const nav: Array<{ id: View; label: string; icon: string }> = [
 ];
 const adminGroups: Array<{label:string;views:View[];showChildren?:boolean}>= [
  {label:"نظرة عامة",views:["overview"]},
+ {label:"تحليل الزوار",views:["visitor-analytics"]},
  {label:"المراسلات",views:["messages"]},
  {label:"العملاء",views:["inbox","journey"]},
  {label:"محتوى المنصة",views:["pages","options","stores"],showChildren:true},
@@ -250,7 +251,7 @@ export default function AdminPage() {
   const canEditContent = permitted("content");
   const canEditOrders = permitted("customers");
   const canManageTeam = user?.role === "owner";
-  const visibleNav = nav.filter(item => item.id === "team" ? canReadTeam(user) : !viewPermissions[item.id] || permitted(viewPermissions[item.id]!));
+  const visibleNav = nav.filter(item => item.id === "visitor-analytics" ? (user?.role==="owner"||user?.role==="admin") : item.id === "team" ? canReadTeam(user) : !viewPermissions[item.id] || permitted(viewPermissions[item.id]!));
   const newOrders = useMemo(() => orders.filter((order) => order.status === "new").length, [orders]);
   const workspaceFolded=foldedView===view;
   const title = nav.find((item) => item.id === view)?.label ?? "إدارة المنصة";
@@ -504,7 +505,8 @@ export default function AdminPage() {
 
         {view === "messages" && <InternalMessaging key={chatSequence} target={chatTarget} canCustomers={canEditOrders} />}
         {view === "overview" && user && user.role !== "owner" && <AssignedTaskChat />}
-        {view === "overview" && <><div className="admin-stats"><article className="admin-stat"><span>كل الطلبات</span><strong>{orders.length + journeyProjects.length}</strong><small>محفوظة على خادم المنصة</small></article><article className="admin-stat"><span>طلبات جديدة</span><strong>{newOrders + journeyProjects.filter(project => project.status === "draft" || project.status === "configured").length}</strong><small>تحتاج إلى متابعة</small></article><article className="admin-stat"><span>الباقات المنشورة</span><strong>{packages.filter((item) => item.is_published).length}</strong><small>بالجنيه المصري</small></article><article className="admin-stat"><span>أعضاء الفريق</span><strong>{canReadTeam(user) && teamLoaded ? members.filter((item) => item.is_active).length : "—"}</strong><small>{!canReadTeam(user) ? "غير متاح لصلاحياتك" : teamLoaded ? "حسابات نشطة" : "تعذر تحميل البيانات"}</small></article>{(user?.role==="owner"||user?.role==="admin") && <VisitorAnalyticsPanel />}</div><section className="admin-content-card"><div className="admin-content-title"><div><h2>أحدث الطلبات</h2><p>تصل بيانات العميل والبريد والهاتف إلى صندوق الإدارة.</p></div><button className="inline-add" onClick={() => setView("inbox")}>فتح الطلبات ←</button></div>{journeyProjects.length>0&&<div style={{display:"grid",gap:8,marginBottom:14}}>{journeyProjects.slice(0,6).map(project=><article key={project.id} style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",padding:12,border:"1px solid #dce4ef",borderRadius:10}}><strong>{project.customer_name}</strong><span>{project.status}</span><button type="button" className="inline-add" onClick={()=>setView("inbox")}>عرض الطلب</button></article>)}</div>}<OrderTable orders={orders.slice(0, 6)} members={members} onChange={updateOrder} onSendEmail={sendCustomerEmail} canSend={canEditOrders && emailStatus.configured} readOnly={!canEditOrders} /></section></>}
+        {view === "visitor-analytics" && (user.role==="owner"||user.role==="admin") && <VisitorAnalyticsPanel canReadJourneys={user.role==="owner"}/>}
+        {view === "overview" && <><div className="admin-stats"><article className="admin-stat"><span>طلبات تحتاج متابعة</span><strong>{newOrders + journeyProjects.filter(project => project.status === "draft" || project.status === "configured").length}</strong><small>من {orders.length + journeyProjects.length} طلب ومشروع</small></article><article className="admin-stat"><span>الباقات المنشورة</span><strong>{packages.filter((item) => item.is_published).length}</strong><small>بالجنيه المصري</small></article>{(user?.role==="owner"||user?.role==="admin") && <VisitorAnalyticsOverview onOpen={()=>{setView("visitor-analytics");setFoldedView(null);}}/>}</div><details className="admin-content-card"><summary className="cms-edit-fold-label">أحدث الطلبات <span className="cms-edit-fold-chevron" aria-hidden="true">⌄</span></summary><div className="admin-content-title"><button className="inline-add" onClick={() => setView("inbox")}>فتح الطلبات ←</button></div>{journeyProjects.length>0&&<div style={{display:"grid",gap:8,marginBottom:14}}>{journeyProjects.slice(0,6).map(project=><article key={project.id} style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",padding:12,border:"1px solid #dce4ef",borderRadius:10}}><strong>{project.customer_name}</strong><span>{project.status}</span><button type="button" className="inline-add" onClick={()=>setView("inbox")}>عرض الطلب</button></article>)}</div>}<OrderTable orders={orders.slice(0, 6)} members={members} onChange={updateOrder} onSendEmail={sendCustomerEmail} canSend={canEditOrders && emailStatus.configured} readOnly={!canEditOrders} /></details></>}
 
         {view === "content" && <section className="admin-content-card"><div className="admin-content-title"><div><h2>نصوص الصفحة الرئيسية</h2><p>كل العناوين والأوصاف والأزرار والشارات الظاهرة في الواجهة الحالية قابلة للتحرير.</p></div></div><div className="admin-form-grid">{siteCopyFields.filter(([key]) => !hiddenHomeFields.has(key)).map(([key, label, multiline]) => <label className="admin-field" key={key} style={multiline ? { gridColumn: "1 / -1" } : undefined}>{label}{multiline ? <textarea rows={3} value={page[key] ?? ""} onChange={(event) => setPage({ ...page, [key]: event.target.value })} /> : <input value={page[key] ?? ""} onChange={(event) => setPage({ ...page, [key]: event.target.value })} />}</label>)}</div><div className="admin-actions"><button className="button" disabled={busy} onClick={savePage}>حفظ ونشر النصوص ✓</button><button className="button button-outline" onClick={() => setView("pages")}>تحرير البطاقات والأقسام ←</button></div></section>}
 
