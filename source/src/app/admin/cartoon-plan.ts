@@ -31,6 +31,17 @@ export function performancePolicyFor(a:Animation):PerformancePolicy{
 export type Dialogue={id:string;speakerId:string;text:string;pronunciation:string;performance?:VoicePerformance;start:number};
 export type AudioSnapshot={id:string;revision:number;audio:string};
 export type Shot={sceneIndex:number;background:"studio"|"office"|"technology";placements:Placement[];dialogue:Dialogue[];artwork?:SceneArtwork;props?:PropArtwork[];screenTexts?:ScreenText[];effect?:AudioSnapshot};
+export const cameraDistances={wide:"بعيدة · المكان والجسم بالكامل",medium:"متوسطة · من الخصر لفوق",close:"قريبة · تركيز على أول متكلم"} as const;
+export const cameraAngles={front:"أمام",left:"إطار من الشمال",right:"إطار من اليمين",high:"إطار من أعلى",low:"إطار من أسفل"} as const;
+export type CameraDistance=keyof typeof cameraDistances;
+export type CameraAngle=keyof typeof cameraAngles;
+export function sceneCamera(camera:string):{distance:CameraDistance;angle:CameraAngle}{
+ const [d,a]=camera.split(":");
+ return {distance:Object.hasOwn(cameraDistances,d)?d as CameraDistance:"wide",angle:Object.hasOwn(cameraAngles,a)?a as CameraAngle:"front"};
+}
+export function sceneCameraValue(distance:CameraDistance,angle:CameraAngle):string{
+ return angle==="front"?distance:`${distance}:${angle}`;
+}
 export type Scene={seconds:number;visual:string;characters:string;lighting:string;script:string;caption:string;motion:"zoom-in"|"zoom-out"|"static";camera:string;props:string;sound:string};
 export type Animation={version:1;mode:"cartoon";renderer?:"layers-v1";performancePolicy?:PerformancePolicy;cast:Character[];shots:Shot[];subtitles:boolean;music:boolean;musicTrack?:AudioSnapshot;musicVolume:number;speechVolume:number;mouthIntensity:number};
 export type CartoonPlan={version:1;approved:false;title:string;campaign:{objective:string;audience:string;keyMessage:string;tone:string;format:string;totalDurationSeconds:number};brand:{palette:string;logoPlacement:string;logoRules:string};concept:string;voiceover:string;musicAndSound:string;cta:string;scenes:Scene[];postProduction:string;openQuestions:string[];productionChecklist:string[];animation:Animation};
