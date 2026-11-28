@@ -19,6 +19,12 @@ const assert=require('node:assert/strict');
  await page.getByText('1 designs',{exact:true}).waitFor();
  await page.locator('a[href="/en/stores/furniture-atelier"]').first().click();
  await page.getByText('Pricing pending approval',{exact:true}).waitFor();
+ await page.locator('.cd-nav').getByText('SAKAN',{exact:true}).waitFor();
+ assert.match(await page.locator('.cd-identity-photo').evaluate(el=>getComputedStyle(el).backgroundImage),/furniture-atelier\.webp/);
+ const art=await page.request.get(base+'/store-identities/furniture-atelier.webp');
+ assert.equal(art.status(),200);
+ assert.match(art.headers()['content-type'],/image\/webp/);
+
  await page.getByRole('button',{name:'Mobile',exact:true}).click();
  assert.equal(await page.locator('.cp-mobile').count(),1);
  await page.locator('.cd-product-art').first().click();
