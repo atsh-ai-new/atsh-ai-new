@@ -8,7 +8,7 @@ const color=z.string().regex(/^#[0-9a-f]{6}$/i);
 const id=z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
 const positions={"left":.18,"center-left":.38,"center":.5,"center-right":.62,"right":.82};
 const voice=z.object({engine:z.literal("tiny-ar-msa"),voiceId:voiceIdSchema.optional(),pitch:z.number().min(-3).max(3),speed:z.number().min(.8).max(1.2),intonation:z.number().min(.8).max(1.2)}).strict();
-const snapshot=z.object({id:z.string().uuid(),revision:z.number().int().min(1),images:z.array(heroImage).min(1).max(15).refine(v=>new Set(v.map(p=>p.pose)).size===v.length),rig:rigSchema.optional(),outfits:outfitsSchema.optional(),walkCycles:walkCyclesSchema.optional()}).strict();
+const snapshot=z.object({id:z.string().uuid(),revision:z.number().int().min(1),images:z.array(heroImage).min(1).max(15).refine(v=>new Set(v.map(p=>p.pose)).size===v.length),rig:rigSchema.optional(),outfits:outfitsSchema.optional(),walkCycles:walkCyclesSchema.refine(c=>Object.values(c).every(completeWalk),"اختر أربع صور مختلفة لكل اتجاه.").optional()}).strict();
 const sceneArt=z.object({id:z.string().uuid(),revision:z.number().int().min(1),image:artImage,mode:z.enum(["background","full"]),framing:z.enum(["fit","fill"]).optional()}).strict();
 const propArt=z.object({id:z.string().uuid(),revision:z.number().int().min(1),image:artImage,x:z.number().min(0).max(1),y:z.number().min(0).max(1),size:z.number().min(.1).max(1),foreground:z.boolean(),stateImage:artImage.optional(),motion:z.enum(["static","open","close","drive"]).optional(),motionStart:z.number().min(0).max(8).optional()}).strict();
 const audioSnapshot=z.object({id:z.string().uuid(),revision:z.number().int().min(1),audio:audioData}).strict();
