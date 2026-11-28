@@ -1,6 +1,21 @@
 import {z} from "zod";
 export const voiceIds=["local-msa","egyptian-male","egyptian-female","egyptian-child-male","egyptian-child-female","egyptian-teen-male","egyptian-teen-female","alexandrian-male","alexandrian-female","alexandrian-child-male","alexandrian-child-female","alexandrian-teen-male","alexandrian-teen-female","saidi-male","saidi-female","saidi-child-male","saidi-child-female","saidi-teen-male","saidi-teen-female","saudi-male","saudi-female","gulf-male","gulf-female"];
 export const voiceIdSchema=z.enum(voiceIds);
+export const voicePerformanceModes=["natural","horror","action","suspense"];
+export const voicePerformanceSchema=z.enum(voicePerformanceModes);
+const delivery={
+ horror:{speed:.88,pitch:-1.35,intonation:.90},
+ action:{speed:1.12,pitch:.8,intonation:1.12},
+ suspense:{speed:.94,pitch:-.55,intonation:1.05},
+};
+const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
+// Keep stored dialogue and pronunciation intact, including the chosen voice identity.
+export function prepareVoicePerformance({performance,...voice}){
+ if(!performance||performance==="natural")return voice;
+ if(!Object.hasOwn(delivery,performance))throw Error("Unknown voice performance");
+ const p=delivery[performance];
+ return {...voice,speed:clamp((voice.speed??1)*p.speed,.8,1.2),pitch:clamp((voice.pitch??0)+p.pitch,-3,3),intonation:clamp((voice.intonation??1)*p.intonation,.8,1.2)};
+}
 function configuredIds(){
  try{const ids=JSON.parse(process.env.CHARACTER_DIALECT_VOICES||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>voiceIds.includes(id)&&id!=="local-msa"):[]);}catch{return new Set();}
 }
@@ -24,7 +39,7 @@ export async function onlineVoiceCatalog(){
 }
 export function voiceAvailable(id){return voiceCatalog().some(v=>v.id===(id||"local-msa")&&v.available);}
 export async function synthesizeStudioVoice(input){
- const {voiceId="local-msa",...body}=input;
+ const {voiceId="local-msa",...body}=prepareVoicePerformance(input);
  if(!voiceAvailable(voiceId))throw Error("الصوت المحدد غير مجهز؛ اختر صوتًا متاحًا.");
  const local=voiceId==="local-msa";
  const base=local?process.env.CHARACTER_SERVICE_URL:process.env.CHARACTER_DIALECT_SERVICE_URL;
