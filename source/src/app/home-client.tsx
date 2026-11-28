@@ -601,7 +601,7 @@ export default function HomePage({locale="ar",configuratorOnly=false,pricingOnly
              :typeof item.basePrice==="number"&&Number.isFinite(item.basePrice)&&item.basePrice>=0
               ?<><strong>{t("السعر الأساسي:","Base price:")} {money(item.basePrice)}</strong><small>{t("قبل الضرائب والإضافات","Before taxes and add-ons")}</small></>
               :<strong>{t("السعر حسب العرض","Price on request")}</strong>}
-          </div><a className="button button-outline package-cta" href={base+"/catalog/"+encodeURIComponent(item.slug)+"?fullscreen=1"}>{t("معاينة تفاعلية","Interactive demo")} ←</a><a className="button button-outline" href={base+"/catalog/"+encodeURIComponent(item.slug)+"/pricing"}>{t("تخصيص النظام وحساب السعر","Customize & calculate price")} ←</a></article>);})()}
+          </div><a className="button button-outline package-cta" href={base+"/catalog/"+encodeURIComponent(item.slug)+"?fullscreen=1"}>{t("معاينة تفاعلية","Interactive demo")} ←</a><a className="button button-primary package-cta" href={base+"/catalog/"+encodeURIComponent(item.slug)+"/pricing"}>{t("تخصيص النظام وحساب السعر","Customize & calculate price")} ←</a></article>);})()}
         </div>
 
       </section></>}
