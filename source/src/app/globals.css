@@ -1122,3 +1122,20 @@ input,textarea,select,option,optgroup{font-weight:500}
 @media (max-width:640px){
  .atsh-news-slot[data-home-news-sticky="true"]{position:sticky;top:0;z-index:120}
 }
+
+/* Platform content editor: compact disclosure cards without unmounting drafts. */
+.cms-edit-cards{display:grid;gap:10px}
+.cms-edit-fold-label{display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none;min-height:36px;cursor:pointer;font-weight:700;color:inherit}
+.cms-edit-fold-label::-webkit-details-marker{display:none}
+.cms-edit-fold-label>span:first-child{min-width:0;overflow-wrap:anywhere}
+.cms-edit-fold-chevron{font-size:1.25em;line-height:1;flex-shrink:0;color:#335d88}
+.cms-edit-fold[open]>.cms-edit-fold-label .cms-edit-fold-chevron{transform:rotate(180deg)}
+.cms-edit-fold[open]>.cms-edit-fold-body{padding-block-start:10px}
+.cms-edit-fold-label:focus-visible{outline:2px solid #335d88;outline-offset:4px;border-radius:4px}
+.cms-edit-fold-nested{border:1px solid #e7e5df;border-radius:9px;padding:3px 10px;margin-block:6px}
+.cms-section-editor>.cms-edit-fold-body>header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.cms-section-editor>.cms-edit-fold-body>header>div{display:flex;flex-wrap:wrap;gap:5px}
+.admin-nav-subitems{padding-inline-start:14px}
+.admin-nav-caret{margin-inline-start:auto}
+.admin-active-workspace:not([hidden]){display:contents}
+.admin-active-workspace[hidden],.admin-nav-subitems[hidden]{display:none}
