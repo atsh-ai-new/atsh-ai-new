@@ -1,4 +1,5 @@
 "use client";
+import {storeTemplateDetails} from "@/lib/store-template-details";
 import ProjectAddonPurchases from "@/components/project-addon-purchases";
 import {useCallback,useEffect,useRef,useState} from "react";
 import Link from "next/link";
@@ -349,7 +350,12 @@ export default function CustomerAccount({locale="ar"}:{locale?:"ar"|"en"}){const
   {projectDrafts.length>1&&<select aria-label={t("المشروع","Project")} value={selectedProjectDraft} onChange={e=>setSelectedProjectDraft(e.target.value)} style={{width:"100%",padding:12,marginBottom:14,borderRadius:10}}>{projectDrafts.map(d=><option key={d.id} value={d.id}>{d.title}</option>)}</select>}
   {(()=>{const draft=projectDrafts.find(d=>d.id===selectedProjectDraft);const inv=draft?.draft.draftInvoice||(!draft||!draft.linked_journey_id?(workspace?.draftInvoice||(guestPending?loadGuestWorkspace().draftInvoice:null)):null);const selection=draft?.draft??(guestPending?loadGuestWorkspace():workspace)??loadGuestWorkspace();const slug=selection.source==="configurator"?undefined:selection.sectorSlug;const packageId=selection.packageId;const editQuery=draft?"?editProject="+encodeURIComponent(draft.id):"?editWorkspace=1";const project=projects.find(p=>p.id===draft?.linked_journey_id);return <>
    <h2 style={{margin:"0 0 14px"}}>{t("فاتورة طلبي","My order invoice")}</h2>
-   {selection.commerceTheme&&<p><strong>{t("تصميم المتجر المختار","Selected store design")}:</strong> <a href={base+"/stores/"+encodeURIComponent(selection.commerceTheme)} target="_blank" rel="noopener">{selection.commerceTheme}</a></p>}
+   {(()=>{const design=storeTemplateDetails(selection.commerceTheme,selection.ownershipMode,locale);return design&&<dl style={{display:"grid",gridTemplateColumns:"minmax(120px,auto) 1fr",gap:"6px 12px",marginBlock:12}}>
+ <dt>{t("القالب المختار","Selected template")}</dt><dd style={{margin:0}}><a href={base+"/stores/"+design.id} target="_blank" rel="noopener">{design.name}</a></dd>
+ <dt>{t("نوع المتجر","Store industry")}</dt><dd style={{margin:0}}>{design.sector}</dd>
+ <dt>{t("اتجاه التصميم","Design style")}</dt><dd style={{margin:0}}>{design.style}</dd>
+ {design.ownership&&<><dt>{t("نوع التملك","Ownership")}</dt><dd style={{margin:0}}>{design.ownership}</dd></>}
+ </dl>;})()}
    {inv?<div style={{border:"1px solid #dce4ef",borderRadius:14,padding:16,background:"#fafcff"}}>
     <strong style={{fontSize:19}}>{inv.title}</strong>
     {inv.items.map((item,i)=><div key={i} style={{display:"flex",justifyContent:"space-between",gap:12,padding:"12px 0",borderBottom:"1px solid #e2e8f0"}}><span>{item.name}</span><strong style={{whiteSpace:"nowrap"}}>{item.amount.toLocaleString(en?"en-EG":"ar-EG")} {t("ج.م","EGP")}</strong></div>)}
@@ -379,6 +385,12 @@ export default function CustomerAccount({locale="ar"}:{locale?:"ar"|"en"}){const
  {hubTab==="contracts"&&<section aria-label="العقود" style={{padding:18,background:"white",border:"1px solid #dce4ef",borderRadius:14}}><h2>{t("عقودي","My contracts")}</h2><ul>{contracts.map(c=><li key={c.id}>عقد #{c.id} — {humanStatus(c.status,locale)} — <a href={`${base}/account/checkout/${c.quote_id}`} style={{color:"#174e83",fontWeight:700}}>{t("التفاصيل وسجل الاعتماد","Details & approval log")}</a> <button type="button" onClick={()=>{const w=window.open("","_blank","noopener,noreferrer");if(!w)return;const text=document.createElement("pre");text.textContent=c.body_snapshot;w.document.body.appendChild(text);w.print();}}>{t("طباعة","Print")}</button></li>)}</ul></section>}
  {hubTab==="invoices"&&workspace?.draftInvoice&&<section aria-label={t("فاتورة الطلب المحفوظة مؤقتًا","Saved provisional invoice")} style={{padding:18,background:"#fff",border:"1px solid #dce4ef",borderRadius:16,marginBottom:16}}>
  <small>{t("مسودة تقديرية محفوظة في حسابك — ليست فاتورة ضريبية معتمدة","Estimated draft saved in your account — not an issued tax invoice")}</small><h2>{t("طلبك الحالي","Your current order")}: {workspace.draftInvoice.title}</h2>
+ {(()=>{const design=storeTemplateDetails(workspace.commerceTheme,workspace.ownershipMode,locale);return design&&<dl style={{display:"grid",gridTemplateColumns:"minmax(120px,auto) 1fr",gap:"6px 12px",marginBlock:12}}>
+ <dt>{t("القالب المختار","Selected template")}</dt><dd style={{margin:0}}><a href={base+"/stores/"+design.id} target="_blank" rel="noopener">{design.name}</a></dd>
+ <dt>{t("نوع المتجر","Store industry")}</dt><dd style={{margin:0}}>{design.sector}</dd>
+ <dt>{t("اتجاه التصميم","Design style")}</dt><dd style={{margin:0}}>{design.style}</dd>
+ {design.ownership&&<><dt>{t("نوع التملك","Ownership")}</dt><dd style={{margin:0}}>{design.ownership}</dd></>}
+ </dl>;})()}
  {workspace.draftInvoice.items.map((item,index)=><div key={index} style={{display:"flex",justifyContent:"space-between",gap:12,padding:"12px 0",borderBottom:"1px solid #e8edf1"}}><span>{item.name}<small style={{display:"block",color:"#778697"}}>{item.period==="yearly"?t("سنويًا","Yearly"):item.period==="monthly"?t("شهريًا","Monthly"):t("مرة واحدة","One time")}</small></span><strong>{item.amount.toLocaleString("ar-EG")} {t("ج.م","EGP")}</strong></div>)}
  <div style={{display:"grid",gap:12,marginTop:18}}><div>{t("المجموع قبل الضريبة","Subtotal")}: {workspace.draftInvoice.subtotal.toLocaleString("ar-EG")} {t("ج.م","EGP")}</div><div>{t("ضريبة القيمة المضافة التقديرية (14%)","Estimated VAT (14%)")}: {workspace.draftInvoice.vat.toLocaleString("ar-EG")} {t("ج.م","EGP")}</div><strong style={{fontSize:24}}>{t("الإجمالي التقديري","Estimated total")}: {workspace.draftInvoice.total.toLocaleString("ar-EG")} {t("ج.م","EGP")}</strong><div>{t("رسوم لمرة واحدة","One-time")}: {workspace.draftInvoice.fixed.toLocaleString("ar-EG")} · {t("شهريًا","Monthly")}: {workspace.draftInvoice.monthly.toLocaleString("ar-EG")} · {t("سنويًا","Yearly")}: {workspace.draftInvoice.yearly.toLocaleString("ar-EG")}</div></div>
  </section>}
