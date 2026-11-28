@@ -5,6 +5,22 @@ type ArtFile={pose:ArtPose;file:string};
 type Starter={kind:"background"|"hero"|"prop";category:string;name:string;locationType?:LocationType;files:ArtFile[];voiceId?:VoiceId;outfits?:{name:string;files:ArtFile[]}[]};
 // Paired, independently composed source plates. IDs identify snapshots embedded in plans.
 export const cinematicSets={
+ studio:{
+   name:"استوديو ATSH AI — إطلالة القاهرة",
+   type:"office",
+   frames:{
+     "9:16":{id:"f96d60ef-9ef7-5d27-981f-e0bd757d2883",file:"atsh-studio-cairo-portrait.webp"},
+     "16:9":{id:"ced141a6-498d-5a89-aa60-31885a483a9f",file:"brand-location-0.webp"},
+   },
+ },
+ pharmacy:{name:"صيدلية مصرية · أجزخانة",type:"clinic",frames:{
+   "9:16":{id:"a894ae65-4c17-5fa7-9238-17b9546cffd2",file:"cin-pharmacy-tall-v1.webp"},
+   "16:9":{id:"5ef9bced-86ea-5d70-a679-3f5762a173d2",file:"cin-pharmacy-wide-v1.webp"},
+ }},
+ legal:{name:"مكتب محاماة · أفوكاتو",type:"office",frames:{
+   "9:16":{id:"e4bf9c86-534a-5db2-8729-224fc64fd822",file:"cin-legal-tall-v1.webp"},
+   "16:9":{id:"a39d7d51-3019-5971-a653-cf2845165b8a",file:"cin-legal-wide-v1.webp"},
+ }},
  workshop:{name:"ورشة القاهرة وقت الغروب",type:"workshop",frames:{
    "9:16":{id:"e137cedd-0f84-4369-b275-260d69148fd8",file:"cairo-workshop-dusk.webp"},
    "16:9":{id:"94090b4f-e7fa-4e71-85f8-0ae76861c763",file:"cairo-workshop-dusk-wide.webp"},
@@ -32,13 +48,23 @@ export const cinematicSetChoices=Object.fromEntries(setKeys.map(key=>[key,cinema
 export function cinematicSetForSnapshot(id:string|undefined):CinematicSet|undefined {
  return setKeys.find(key=>Object.values(cinematicSets[key].frames).some(frame=>frame.id===id));
 }
+// The existing office-wide library row below keeps its original name so imports remain idempotent.
 const cinematicBackgrounds:Starter[]=setKeys.filter(key=>key!=="workshop").flatMap(key=>
- (["9:16","16:9"] as const).map(format=>({kind:"background",category:"background",locationType:cinematicSets[key].type,
+ (["9:16","16:9"] as const).filter(format=>key!=="studio"||format==="9:16").map(format=>({kind:"background",category:"background",locationType:cinematicSets[key].type,
  name:cinematicSets[key].name+(format==="9:16"?" (رأسي)":" (أفقي)"),
  files:[{pose:"stand",file:cinematicSets[key].frames[format].file}]}))
 );
 const catalog:Starter[]= [
   ...cinematicBackgrounds,
+  {kind:"background",category:"background",locationType:"street",name:"محطة ركوب وتوصيل · وصلني (أفقي)",files:[{pose:"stand",file:"cin-pickup-wide-v1.webp"}]},
+  {kind:"background",category:"background",locationType:"workshop",name:"موقع إنشاءات · المقاول (أفقي)",files:[{pose:"stand",file:"cin-construction-wide-v1.webp"}]},
+  {kind:"hero",category:"animal",name:"حصان عربي",files:[{pose:"stand",file:"cin-horse-v1.webp"}]},
+  {kind:"hero",category:"animal",name:"حمار مصري",files:[{pose:"stand",file:"cin-donkey-v1.webp"}]},
+  {kind:"hero",category:"animal",name:"بقرة بلدي",files:[{pose:"stand",file:"cin-cow-v1.webp"}]},
+  {kind:"hero",category:"animal",name:"بغبغان أخضر",files:[{pose:"stand",file:"cin-parrot-v1.webp"}]},
+  {kind:"prop",category:"vehicle",name:"موتوسيكل توصيل",files:[{pose:"stand",file:"cin-motorcycle-v1.webp"}]},
+  {kind:"prop",category:"vehicle",name:"مركب نيلي بموتور",files:[{pose:"stand",file:"cin-boat-v1.webp"}]},
+
   {kind:"hero",category:"human",name:"نور | قوالب الوضعيات الثابتة",
    files:(["stand","sit","explain","point","wave"] as const).map(pose=>({pose,file:"visual-07-nour-"+pose+".webp"}))},
   {
