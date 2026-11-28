@@ -121,7 +121,7 @@ def actor_dimensions(size,art,n,medium=False):
 def resolve_grounded(size,scene,shot,actors,names):
     """Route one grounded actor; do not guess in a duet or cross a partner's lane."""
     count=len(actors)
-    if count not in (1,2) or scene["seconds"]<2 or scene.get("camera")=="medium":
+    if count not in (1,2) or scene["seconds"]<2 or scene_camera(scene.get("camera"))[0]=="medium":
         return {}
     reaction=reaction_cue(scene.get("visual")) if count==1 and scene["seconds"]>=3 else None
     explicit,index,cue=named_cue(scene.get("visual"),[names.get(p["characterId"],"") for p,_,_ in actors])
@@ -194,7 +194,7 @@ def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,
 def contact_shadows(size,scene,shot,actors,grounded):
     art=shot.get("artwork") or {}
     frame="9:16" if size[0]<size[1] else "16:9"
-    if CONTACT_PLATES.get(art.get("id"))!=frame or art.get("mode")!="background" or scene.get("camera")=="medium":return []
+    if CONTACT_PLATES.get(art.get("id"))!=frame or art.get("mode")!="background" or scene_camera(scene.get("camera"))[0]=="medium":return []
     w,h=size; marks=[]
     def patch(span):
         # A compact soft contact, not a long cast shadow or a reflective floor.
@@ -242,6 +242,44 @@ def label(canvas,text,position):
     b=d.textbbox((0,0),text,font=f);x=w/2;y={"top":h*.09,"middle":h*.5,"bottom":h*.92}[position]
     tw=min(w-24,b[2]-b[0]+38);th=b[3]-b[1]+24
     d.rounded_rectangle((x-tw/2,y-th/2,x+tw/2,y+th/2),radius=14,fill=(17,25,45,225));d.text((x,y),text,font=f,anchor="mm",fill="white")
+def scene_camera(value):
+    """The API transports this in the existing camera string; keep old plans valid."""
+    distance, _, angle = (value or "").partition(":")
+    return (distance if distance in ("wide", "medium", "close") else "wide",
+            angle if angle in ("left", "right", "high", "low") else "front")
+
+def camera_window(size, distance, angle, focus=(.5, .5)):
+    """A virtual framing window on the 2D composite, not a novel 3D view."""
+    w,h=size
+    zoom={"wide":1.0,"medium":1.4,"close":1.9}[distance]
+    if angle!="front":zoom=max(1.15,zoom)
+    cw,ch=w/zoom,h/zoom
+    if distance=="close":x,y=focus
+    elif distance=="medium":x,y=.5,.5-(1-1/zoom)*.32
+    else:x,y=.5,.5
+    # Leave headroom and use only pixels that the original stage actually has.
+    dx,dy={"front":(0,0),"left":(-.33,0),"right":(.33,0),"high":(0,-.45),"low":(0,.45)}[angle]
+    x+=dx*(1-1/zoom);y+=dy*(1-1/zoom)
+    left=max(0,min(w-cw,w*x-cw/2));top=max(0,min(h-ch,h*y-ch/2))
+    return left,top,left+cw,top+ch
+
+def camera_focus(size,actors,dialogue):
+    if not actors:return .5,.5
+    ordered=sorted(dialogue,key=lambda line:line.get("start",0))
+    cid=ordered[0]["speakerId"] if ordered else None
+    p,pics,rig=next((actor for actor in actors if actor[0]["characterId"]==cid),actors[0])
+    art=pics["stand"]; rw,rh=actor_dimensions(size,art,len(actors));w,h=size
+    if "head" in rig:
+        head=rig["head"][0];b=head.getchannel("A").getbbox()
+        if b:
+            return (SLOTS[p["position"]]+rw*((b[0]+b[2])/(2*head.width)-.5)/w,
+                    .87-rh/h*(1-(b[1]+b[3])/(2*head.height))+.08)
+    bbox=art.getchannel("A").getbbox()
+    if not bbox:return SLOTS[p["position"]],.48
+    l,t,r,b=bbox
+    return (SLOTS[p["position"]]+rw*((l+r)/(2*art.width)-.5)/w,
+            .87-rh/h*(1-(t+.26*(b-t))/art.height)+.08)
+
 def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
     a=plan["animation"]; size=(resolution,round(resolution*16/9)) if plan["campaign"]["format"]=="9:16" else (round(resolution*16/9),resolution)
     if any(k%2 for k in size):raise ValueError("Invalid resolution")
@@ -252,6 +290,11 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
         if cancelled():raise RuntimeError("cancelled")
         bg=background(size,shot); full=shot.get("artwork",{}).get("mode")=="full"
         actors=[] if full else [(p,*art_for(next(c for c in a["cast"] if c["id"]==p["characterId"]),p)) for p in shot["placements"]]
+        distance,angle=scene_camera(scene.get("camera"))
+        medium=distance=="medium" and not full and len(actors)<=2
+        legacy_medium=medium and angle=="front"
+        box=(camera_window(size,distance,angle,camera_focus(size,actors,shot["dialogue"]) if distance=="close" else (.5,.5))
+             if distance=="close" or angle!="front" or distance=="medium" and not medium else None)
         voice_tracks={l["id"]:aperture(v) for l,_,_,v in lines} if any(rig for _,_,rig in actors) else None
         grounded=resolve_grounded(size,scene,shot,actors,{c["id"]:c.get("name","") for c in a["cast"]})
         contacts=contact_shadows(size,scene,shot,actors,grounded)
@@ -273,15 +316,16 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
                         height=min(h*p["size"],w*p["size"]*im.height/im.width);place(c,im,w*x,h*p["y"],height)
                 draw_props(False)
                 draw_contacts(c,contacts,t)
-                medium=scene.get("camera")=="medium" and not full and len(actors)<=2
                 for p,pics,rig in actors:actor(c,p,pics,rig,speech_at(lines,p["characterId"],t,a["mouthIntensity"],voice_tracks if rig else None),t,scene["seconds"],len(actors),medium,grounded.get(p["characterId"]),hold_floor=bool(contacts) or bool(grounded) and len(actors)==2)
                 draw_props(True)
                 # Medium presentation framing, focused on faces and upper bodies.
-                if medium:
+                if legacy_medium:
                     f=1.4;cw,ch=round(w*f),round(h*f)
                     enlarged=c.resize((cw,ch),Image.Resampling.LANCZOS)
                     left=(cw-w)//2;top=round((ch-h)*.18)
                     c=enlarged.crop((left,top,left+w,top+h))
+                if box is not None:
+                    c=c.resize(size,Image.Resampling.BILINEAR,box=box)
                 if scene["motion"]!="static" and not grounded:
                     f=1+.06*(t/scene["seconds"] if scene["motion"]=="zoom-in" else 1-t/scene["seconds"]);c=ImageOps.fit(c.resize((round(w*f),round(h*f)),Image.Resampling.BILINEAR),size) if f==1 else c.resize((round(w*f),round(h*f)),Image.Resampling.BILINEAR).crop(((round(w*f)-w)//2,(round(h*f)-h)//2,(round(w*f)+w)//2,(round(h*f)+h)//2))
                 if scene.get("caption"):label(c,scene["caption"],"top")
