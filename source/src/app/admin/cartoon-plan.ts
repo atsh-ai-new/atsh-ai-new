@@ -8,11 +8,25 @@ export const walkDirections={right:"يمين الشاشة",left:"شمال الش
 export type WalkDirection=keyof typeof walkDirections;
 type WalkCycles=Partial<Record<WalkDirection,Partial<Record<typeof walkPhases[number],string>>>>;
 export function completeWalk(cycle:WalkCycles[WalkDirection]){return new Set(walkPhases.map(key=>cycle?.[key]).filter(Boolean)).size===4;}
-export function completeWalkCycles(cycles?:WalkCycles):WalkCycles|undefined{
- const kept=Object.fromEntries(Object.entries(cycles||{}).filter(([,v])=>completeWalk(v))) as WalkCycles;
- return Object.keys(kept).length?kept:undefined;
+export type ArtSnapshot={id:string;revision:number;images:ArtImage[];rig?:RigLayer[];outfits?:Outfit[];walkCycles?:WalkCycles;walkAvailable?:WalkDirection[]};
+export function walkOptions(art?:ArtSnapshot){
+ return (Object.keys(walkDirections) as WalkDirection[]).filter(k=>art?.walkAvailable?.includes(k)||completeWalk(art?.walkCycles?.[k]));
 }
-export type ArtSnapshot={id:string;revision:number;images:ArtImage[];rig?:RigLayer[];outfits?:Outfit[];walkCycles?:WalkCycles};
+export function libraryArtSnapshot(art:Omit<ArtSnapshot,"walkAvailable">):ArtSnapshot{
+ const {walkCycles,...still}=art;
+ return {...still,walkAvailable:walkOptions({...still,walkCycles})};
+}
+export function setSceneWalk(plan:CartoonPlan,sceneIndex:number,characterId:string,art:ArtSnapshot,direction?:WalkDirection,frames?:WalkCycles[WalkDirection]):CartoonPlan{
+ const shot=plan.animation.shots[sceneIndex], actor=plan.animation.cast.find(c=>c.id===characterId);
+ const position=shot?.placements.find(p=>p.characterId===characterId);
+ if(!position||!actor?.artwork||art.id!==actor.artwork.id||art.revision!==actor.artwork.revision)return plan;
+ if(direction&&(!completeWalk(frames)||position.outfitId||shot.artwork?.mode==="full"||shot.dialogue.some(l=>l.speakerId===characterId)))return plan;
+ const cast=direction&&!completeWalk(actor.artwork.walkCycles?.[direction])?plan.animation.cast.map(c=>c===actor?
+  {...c,artwork:{...actor.artwork!,walkCycles:{...actor.artwork!.walkCycles,[direction]:frames}}}:c):plan.animation.cast;
+ const shots=plan.animation.shots.map(s=>s===shot?{...s,placements:s.placements.map(p=>p===position?
+  {...p,action:direction?"walk" as const:"stand" as const,gesture:"idle" as const,walkDirection:direction}:p)}:s);
+ return {...plan,animation:{...plan.animation,cast,shots}};
+}
 export type StudioFormat="9:16"|"16:9";
 export type SceneArtwork={id:string;revision:number;image:string;mode:"background"|"full";framing?:"fit"|"fill"};
 export type PropArtwork={id:string;revision:number;image:string;x:number;y:number;size:number;foreground:boolean;stateImage?:string;motion?:"static"|"open"|"close"|"drive";motionStart?:number};

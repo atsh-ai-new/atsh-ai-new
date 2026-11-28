@@ -63,6 +63,15 @@ export function registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermissi
   if(!validWebp(image))return res.status(404).end();
   res.set("Cache-Control","private, max-age=300").type("image/webp").send(Buffer.from(image,"base64"));
  }));
+ app.get(path+"/:id/walk/:direction",...auth,route(async(req,res)=>{
+  const {id,direction}=req.params,rev=Number(req.query.revision);
+  if(!uuid.test(id)||!["right","left","front","back"].includes(direction)||!Number.isSafeInteger(rev)||rev<1||rev>2147483647)return res.status(400).json({error:"اتجاه أو إصدار غير صالح."});
+  const q=await pool.query("SELECT revision,payload->'walkCycles'->$2::text AS frames FROM content_studio_assets WHERE id=$1 AND revision=$3 AND kind='hero' AND NOT archived",[id,direction,rev]);
+  if(!q.rowCount)return res.status(409).json({error:"إصدار الشخصية اتغير أو مش متاح. اختار الشخصية من المكتبة من جديد."});
+  const parsed=gaitFrames.safeParse(q.rows[0].frames);
+  if(!parsed.success||Object.keys(parsed.data).length!==4||new Set(Object.values(parsed.data)).size!==4)return res.status(404).json({error:"مراحل المشي لهذا الاتجاه مش مكتملة."});
+  res.set("Cache-Control","private, no-store").json({revision:q.rows[0].revision,frames:parsed.data});
+ }));
  app.get(path+"/:id",...auth,route(async(req,res)=>{
   if(!uuid.test(req.params.id))return res.status(404).end();
   const q=await pool.query("SELECT id,kind,name,payload,archived,revision FROM content_studio_assets WHERE id=$1",[req.params.id]);
