@@ -2,10 +2,20 @@
 import base64, io, math, os, subprocess, tempfile, wave, array, sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
-from grounded_step import direction, named_cue, Step
+from grounded_step import direction, named_cue, slow_cue, reaction_cue, Step
 from speech_motion import aperture, at as aperture_at, mouth_overlay
 FPS=25
 WORKSHOP_WIDE_ID="94090b4f-e7fa-4e71-85f8-0ae76861c763"
+CONTACT_PLATES={WORKSHOP_WIDE_ID:"16:9",
+    "72a4dca4-dc6a-5a3c-8359-a2107a13bab9":"9:16",
+    "ed7f2fc9-2ff7-5fa2-9277-b70fce353816":"16:9",
+    "560630ba-9beb-56a5-96fd-bbf9384645b8":"9:16",
+    "cb095e10-ac10-5e2f-b693-5c6f968568e9":"16:9",
+    "b178f933-01a3-57e8-acb0-653ec33687e1":"9:16",
+    "88d897e6-7b00-55fe-9118-d04b07970191":"16:9",
+    "93b35494-3f35-56a2-b046-3620f6bc8c57":"9:16",
+    "01bdaf68-8fc1-505b-9528-9974dda45b4f":"16:9",
+}
 SLOTS={"left":.18,"center-left":.38,"center":.5,"center-right":.62,"right":.82}
 FONT=os.environ.get("STUDIO_FONT","/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 def img(data):
@@ -113,7 +123,10 @@ def resolve_grounded(size,scene,shot,actors,names):
     count=len(actors)
     if count not in (1,2) or scene["seconds"]<2 or scene.get("camera")=="medium":
         return {}
+    reaction=reaction_cue(scene.get("visual")) if count==1 and scene["seconds"]>=3 else None
     explicit,index,cue=named_cue(scene.get("visual"),[names.get(p["characterId"],"") for p,_,_ in actors])
+    if reaction:
+        explicit,index,cue=True,0,1
     if not explicit and count==1:
         index,cue=0,direction(scene.get("visual"))
     if index is None or not cue:
@@ -146,7 +159,7 @@ def resolve_grounded(size,scene,shot,actors,names):
             return {}
         if abs(px-x)<span+pw/2+max(3,w*.008):
             return {}
-    try:return {p["characterId"]:Step(rig,cue,dimensions)}
+    try:return {p["characterId"]:Step(rig,cue,dimensions,slow=scene["seconds"]>=3 and slow_cue(scene.get("visual")),reaction=reaction)}
     except (KeyError,ValueError):return {}
 
 def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,hold_floor=False):
@@ -180,7 +193,8 @@ def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,
         place(canvas,pose,x,y,height)
 def contact_shadows(size,scene,shot,actors,grounded):
     art=shot.get("artwork") or {}
-    if art.get("id")!=WORKSHOP_WIDE_ID or art.get("mode")!="background" or size[0]<size[1] or scene.get("camera")=="medium":return []
+    frame="9:16" if size[0]<size[1] else "16:9"
+    if CONTACT_PLATES.get(art.get("id"))!=frame or art.get("mode")!="background" or scene.get("camera")=="medium":return []
     w,h=size; marks=[]
     def patch(span):
         # A compact soft contact, not a long cast shadow or a reflective floor.

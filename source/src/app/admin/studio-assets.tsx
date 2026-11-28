@@ -4,6 +4,7 @@ import type {ArtImage,ArtPose,Voice,Outfit,RigPart,RigLayer} from "./cartoon-pla
 import {angles,parseReferencePack,parseRigPack,type ViewAngle,type AngleImage,type Accessory} from "./studio-reference-pack";
 import VoiceIdentity from "./studio-voices";
 import {starterArtwork,locations,type LocationType} from "./studio-starter";
+import {nourMotionBoards} from "./studio-motion-boards";
 export type AssetKind="hero"|"background"|"prop"|"music";
 type CharacterTab="angles"|"wardrobe"|"poses"|"motions"|"accessories"|"voice";
 const characterTabs:Record<CharacterTab,string>={angles:"الزوايا",wardrobe:"الملابس",poses:"الأوضاع",motions:"الحركات",accessories:"الإكسسوارات",voice:"الصوت"};
@@ -93,6 +94,12 @@ export default function StudioAssets(){
  {view==="voices"?<div className="cartoon-panel"><h4>مكتبة الأصوات</h4><p>الأصوات المصرية الحالية تجريبية مؤقتًا، وستُستبدل بمراجع أصلية عند توفرها. يظهر الصوت متاحًا فقط عند اتصال المحرك.</p><VoiceIdentity voice={voice} onChange={voiceId=>setVoice(v=>({...v,voiceId}))}/></div>:<>
  <div className="cartoon-actions"><button type="button" className="button button-outline" disabled={busy} onClick={()=>void run(async()=>{const existing=(await libraryRequest<{assets:AssetEntry[]}>()).assets;const keys=new Set(existing.map(a=>a.kind+":"+a.name));let n=0;const starters=starterArtwork();for(const asset of starters){if(keys.has(asset.kind+":"+asset.name))continue;setStatus("تجهيز "+asset.name+" ("+(n+1)+")");const {files,outfits:clothes,voiceId,...meta}=asset;const images=await seedImages(files);const outfits=clothes?await Promise.all(clothes.map(async o=>({id:crypto.randomUUID(),name:o.name,images:await seedImages(o.files)}))):undefined;await libraryRequest("","POST",{...meta,images,...(asset.kind==="hero"?{voice:{...(voiceId?{voiceId}:{}),pitch:0,speed:1,intonation:1},...(outfits?{outfits}:{})}:{})});keys.add(asset.kind+":"+asset.name);n++;}await reload();setStatus(n?("تمت إضافة "+n+" أصلًا من مكتبة ATSH AI السينمائية."):"المكتبة الاحترافية موجودة بالفعل.")})}>تجهيز المكتبة السينمائية</button><button type="button" className="button button-outline" onClick={()=>setShowArchive(v=>!v)}>{showArchive?"إخفاء المؤرشف":"عرض المؤرشف"}</button></div>
  {view==="assets"&&<details open={!list.some(a=>a.kind===kind&&a.category===category)}><summary>معاينة الأصول السينمائية الجاهزة</summary><div className="cartoon-projects">{starterArtwork().filter(a=>a.kind===kind&&a.category===category&&(!locationFilter||kind!=="background"||a.locationType===locationFilter)).map(a=><article key={a.name}><img loading="lazy" src={"/studio-library/"+a.files[0].file} alt={a.name} style={{width:"100%",height:140,objectFit:"contain",background:"#e7edef",borderRadius:8}}/><strong>{a.name}</strong>{a.kind==="hero"&&<small>{a.files.length} وضعيات · {(a.outfits?.length||0)+1} مجموعة ملابس</small>}</article>)}</div><small>اضغط تجهيز المكتبة لإضافة الأصول إلى مكتبتك الدائمة؛ الأصول الموجودة لن تُستبدل تلقائيًا.</small></details>}
+ {view==="assets"&&kind==="hero"&&category==="human"&&<details><summary>نور: قوالب تجهيز الحركة</summary>
+ <p>مراجع الجسم والإيد لتجهيز اللقطة وربطها بالأداء. ما بتغيرش الشخصية المحفوظة أو صوتها.</p>
+ <div className="cartoon-projects">{nourMotionBoards.map(board=><article key={board.id}>
+ <h4>{board.title}</h4><small>{board.active?"حركة متاحة للشخصيات المجهزة":"مرجع وضعيات فقط"}</small>
+ <a href={"/studio-library/"+board.file} target="_blank" rel="noreferrer"><img loading="lazy" src={"/studio-library/"+board.file} alt={"افتح بالحجم الكامل: "+board.title} style={{width:"100%",height:150,objectFit:"contain",background:"#172132",borderRadius:8}}/></a>
+ <p>{board.note}</p></article>)}</div></details>}
  {view==="clothes"&&<p>اختر بطلًا محفوظًا ثم أضف مجموعة ملابس متوافقة مع وضعياته. الملابس ترتبط بالبطل وتُحفظ معه.</p>}
  {kind==="background"&&<label className="admin-field">نوع المكان<select value={locationFilter} onChange={e=>setLocationFilter(e.target.value as LocationType|"")}><option value="">كل المواقع</option>{Object.entries(locations).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
  

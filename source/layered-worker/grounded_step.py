@@ -24,6 +24,10 @@ def named_cue(text,names):
     if len(selection)!=1 or not sign:return True,None,0
     return True,selection[0],sign
 
+def slow_cue(text):
+    return any(direction(line) and re.search(r"(?<!\w)(?:ببطء|بطيئ[ةه]|بطيء|slowly|slow)(?!\w)",line,re.I)
+               for line in normalized(text).splitlines())
+
 def direction(text):
     clean=normalized(text)
     # Refuse ambiguity, negation and mixed directions instead of inventing blocking.
@@ -99,9 +103,26 @@ class Leg:
         image=self.im.transform((x1-x0,y1-y0),Image.Transform.MESH,mesh,Image.Resampling.BICUBIC)
         canvas.alpha_composite(image,(x0,y0))
 
+REACTIONS={"[حركة: فزع]":"startle","[حركة: رعب]":"dread"}
+def reaction_cue(text):
+    clean=normalized(text).strip()
+    if not clean.startswith("["):clean=f"[{clean}]"
+    return REACTIONS.get(clean)
+
+# Timings in seconds: mild anticipation, recoil, hold, and release. Neither
+# preset moves the feet or changes the speech samples/timing.
+REACTION_KEYS={
+    "startle": ([(0,0),(.36,0),(.52,.008),(.65,.002),(.88,.003),(1.38,0)],
+                [(0,0),(.32,0),(.52,16),(.72,12),(1.14,8),(1.47,0)]),
+    "dread":   ([(0,0),(.28,0),(.76,.006),(1.56,.006),(2.38,0)],
+                [(0,0),(.34,0),(.90,7),(1.62,7),(2.38,0)]),
+}
+
 class Step:
-    def __init__(self,rig,sign,size):
+    def __init__(self,rig,sign,size,*,slow=False,reaction=None):
         self.w,self.h=size;self.sign=sign
+        self.tempo=1.5 if slow else 1.0
+        self.reaction=reaction
         w,h=size; pad=round(w*.17);self.pad=pad;self.size=(w+pad*2,h)
         self.rig={}
         for name,(im,x,y) in rig.items():
@@ -112,11 +133,15 @@ class Step:
         self.lead=(0 if self.legs[0].ankle[0]<self.legs[1].ankle[0] else 1) if sign<0 else (0 if self.legs[0].ankle[0]>self.legs[1].ankle[0] else 1)
         self.travel=min(w*.22,h*.078)*sign
         # Verify every pose once. Static fallback if authored rig doesn't have the reach.
-        for i in range(85):
-            hip,feet=self.pose(i/50)
+        for i in range(125 if self.reaction else 85):
+            hip,feet=self.pose(i*self.tempo/50)
             if any(leg.controls(hip,f)[1] is None for leg,f in zip(self.legs,feet)):
                 raise ValueError("Step does not fit this rig")
     def pose(self,t):
+        if self.reaction:
+            depth=keys(t,REACTION_KEYS[self.reaction][0])
+            return (0,depth*self.h),[(0,0),(0,0)]
+        t=t/self.tempo
         # 0.0–.36 load the support leg, .36–.94 swing, .94–1.42 take weight.
         u=max(0,min(1,(t-.36)/.58));lift=(math.sin(math.pi*u)**1.55 if 0<u<1 else 0)*self.h*.023
         lead=(self.travel*smooth(u),-lift)
@@ -142,7 +167,8 @@ class Step:
             if p=="mouth-open":
                 im=mouth_overlay(im,amp)
                 if im is None:continue
-            arm=keys(t,[(0,0),(.43,-1.4),(.88,2.5),(1.44,0)])
+            arm=(keys(t,REACTION_KEYS[self.reaction][1]) if self.reaction
+                 else keys(t/self.tempo,[(0,0),(.43,-1.4),(.88,2.5),(1.44,0)]))
             if p in ("left-arm","right-arm"):
                 im=im.rotate(arm*self.sign*(1 if p=="right-arm" else -1),resample=Image.Resampling.BICUBIC,center=(x,y))
             c.alpha_composite(im,move)
