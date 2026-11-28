@@ -21,6 +21,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import pg from "pg";
 import { z } from "zod";
+import { readVisitorJourneys } from "./visitor-report.js";
 import {characterAnimationSchema,refineCharacterPlan,characterDraftView,characterWorkflow,characterConfigured,registerCharacterRoutes} from "./character-studio.js";
 import {validateCommerceSelection} from "./commerce-selection.js";
 import {commerceConfig,runtimeRequest,commerceProjects,provisionCommerce} from "./commerce-admin.js";
@@ -1003,24 +1004,9 @@ app.get("/api/admin/visitor-analytics",requireAdmin,requireRole("owner","admin")
  (SELECT coalesce(json_agg(x),'[]'::json) FROM (SELECT source AS label,count(*)::int AS visitors FROM visitor_analytics_sessions GROUP BY source ORDER BY visitors DESC) x) AS sources,
  (SELECT coalesce(json_agg(x),'[]'::json) FROM (SELECT device AS label,count(*)::int AS visitors FROM visitor_analytics_sessions GROUP BY device) x) AS devices`);
  if(_req.admin.role==="owner"){
- const journeys=await pool.query(`WITH recent AS (SELECT visit_id,visitor_id,min(created_at) AS started,max(created_at) AS last_seen,sum(active_seconds)::int AS active_seconds,count(*) FILTER(WHERE kind IN ('click','submit'))::int AS interactions,count(*) FILTER(WHERE kind='page')::int AS pages FROM visitor_journey_events WHERE created_at>=now()-interval '30 days' GROUP BY visit_id,visitor_id ORDER BY max(created_at) DESC LIMIT 50)
- SELECT r.*,s.device,s.source,r.last_seen>now()-interval '90 seconds' AS online,
- s.first_seen, CASE WHEN s.first_visit_id=r.visit_id AND s.first_seen>=now()-interval '30 days' THEN 'first'
-   WHEN s.first_visit_id=r.visit_id THEN 'unknown'
-   WHEN s.first_visit_id IS NOT NULL OR s.first_seen<r.started-interval '1 minute' THEN 'returning'
-   ELSE 'unknown' END AS visit_type,
- (SELECT coalesce(json_agg(p ORDER BY p.entered),'[]'::json)
-  FROM (SELECT e.path,min(e.created_at) AS entered,sum(e.active_seconds)::int AS seconds,
-     count(*) FILTER(WHERE e.kind='page')::int AS opens
-    FROM visitor_journey_events e WHERE e.visit_id=r.visit_id AND e.visitor_id=r.visitor_id AND e.created_at>=now()-interval '30 days'
-    GROUP BY e.path) p) AS page_times,
- (SELECT row_to_json(last_action) FROM (SELECT e.path,e.kind,e.label,e.created_at FROM visitor_journey_events e
-  WHERE e.visit_id=r.visit_id AND e.visitor_id=r.visitor_id AND e.created_at>=now()-interval '30 days'
-    AND e.kind IN ('click','submit','result','page')
-  ORDER BY e.created_at DESC,e.event_id DESC LIMIT 1) last_action) AS last_action,
- (SELECT coalesce(json_agg(e ORDER BY e.created_at),'[]'::json) FROM (SELECT path,kind,label,active_seconds,created_at FROM visitor_journey_events WHERE visit_id=r.visit_id AND visitor_id=r.visitor_id AND created_at>=now()-interval '30 days' AND kind<>'activity' ORDER BY created_at DESC,event_id DESC LIMIT 200) e) AS events
- FROM recent r JOIN visitor_analytics_sessions s ON s.id=r.visitor_id ORDER BY r.last_seen DESC`);
- result.rows[0].journeys=journeys.rows;
+ const detail=await readVisitorJourneys(pool,_req.query);
+ if(!detail)return res.status(400).json({error:"فلاتر سجل الرحلات غير صالحة."});
+ Object.assign(result.rows[0],detail);
  }
  res.set("Cache-Control","no-store").json(result.rows[0]);
 }));
