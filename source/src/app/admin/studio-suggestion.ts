@@ -29,16 +29,22 @@ function pickHeroOrder(assets:SuggestionAsset[],context:string){
  const animal=/حيوان|قط(?:ة|ط)|كلب|أرنب|حصان|بطة/.test(context);
  return assets.filter(x=>x.kind==="hero"&&heroReady(x)).sort((a,b)=>Number((b.category==="animal")===animal)-Number((a.category==="animal")===animal));
 }
-export function hydrateSuggestion(source:CartoonPlan,brief:Brief,assets:SuggestionAsset[],voices:string[],performance:string[],useTemplateCamera:boolean){
+export function hydrateSuggestion(source:CartoonPlan,brief:Brief,assets:SuggestionAsset[],voices:string[],performance:string[],useTemplateCamera:boolean,selected:CartoonPlan["animation"]["cast"]=[]){
  const ready=assets.filter(x=>!x.archived&&x.renderReady!==false),context=[brief.product,brief.benefit,source.concept].join(" ");
  const heroes=pickHeroOrder(ready,context),names=new Set<string>();
  const cast=source.animation.cast.map((c,i)=>{
+  if(selected[i])return {...selected[i],id:c.id};
   const a=heroes[i], v=a?.payload.voice, savedVoice=v?.voiceId;
   const voiceId=(savedVoice&&voices.includes(savedVoice)?savedVoice:"local-msa") as typeof c.voice.voiceId;
   const baseName=a?.name.trim().slice(0,24)||c.name.trim().slice(0,24)||"بطل";
   const name=names.has(baseName)?`${baseName} ${i+1}`:baseName; names.add(name);
   return {...c,name,voice:{...c.voice,...v,voiceId},...(a?{artwork:{id:a.id,revision:a.revision,images:a.payload.images.filter(x=>["stand","talk-open","explain","point","wave","walk-a","walk-b"].includes(x.pose)),rig:a.payload.rig}}:{})};
  });
+ for(const c of selected.slice(cast.length)){
+  let id=c.id;
+  while(cast.some(existing=>existing.id===id))id="chosen-"+id.slice(0,20);
+  cast.push({...c,id});
+ }
  const alreadyOver=(p:CartoonPlan)=>validateCartoon(p).some(e=>e.includes("حجم صور"));
  const distance:CameraDistance[]=["wide","medium","close","wide"], angles:CameraAngle[]=["front","left","front","right"];
  const scenes=source.scenes.map((s,i)=>{

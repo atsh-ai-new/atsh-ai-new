@@ -194,6 +194,11 @@ export default function CartoonStudio(){
  });
  const normalize=(p:CartoonPlan):CartoonPlan=>({...p,animation:{...p.animation,shots:[...p.animation.shots].sort((a,b)=>a.sceneIndex-b.sceneIndex)}});
  const load=(id:string)=>run(async()=>{const x=await req<{draft:Saved}>("/"+id);if(x.draft.production_plan.animation?.renderer!=="layers-v1")throw Error("هذا المشروع من المسار السابق وغير متاح هنا.");setDraft(x.draft);setPlan(normalize(x.draft.production_plan));setDirty(false);setConsent(false);setActive(0);setLibraryOpen(false);setStep(x.draft.status==="generating"||x.draft.has_video?4:1);resetVideo();if(x.draft.has_video)await getVideo(id);});
+ function seedSuggestion(){
+  if(!plan)return;
+  setBrief(b=>({...b,product:plan.title,audience:plan.campaign.audience,benefit:plan.campaign.keyMessage,cta:plan.cta,
+   castCount:plan.animation.cast.length,seconds:Math.max(8,Math.min(32,Math.ceil(plan.scenes.reduce((n,s)=>n+s.seconds,0)/8)*8))}));
+ }
  async function previewSuggestion(p:CartoonPlan,template:boolean){
   let entries:AssetEntry[]=[],libraryIssue=false;
   try{entries=(await libraryRequest<{assets:AssetEntry[]}>()).assets;}catch{libraryIssue=true;}
@@ -204,19 +209,21 @@ export default function CartoonStudio(){
    const group=await Promise.allSettled(candidates.slice(n,n+4).map(a=>libraryRequest<{asset:SuggestionAsset}>("/"+a.id)));
    for(const result of group){if(result.status==="fulfilled")assets.push(result.value.asset);else libraryIssue=true;}
   }
-  setSuggestion({plan:hydrateSuggestion(p,brief,assets,liveVoiceIds||[],enginePerformance,template),names:Object.fromEntries(assets.map(a=>[a.id,a.name])),template,libraryIssue});
+  const proposal=hydrateSuggestion(p,brief,assets,liveVoiceIds||[],enginePerformance,template,plan?.animation.cast);
+  if(plan){proposal.title=plan.title;proposal.campaign={...proposal.campaign,format:plan.campaign.format,objective:plan.campaign.objective||proposal.campaign.objective};}
+  setSuggestion({plan:proposal,names:Object.fromEntries(assets.map(a=>[a.id,a.name])),template,libraryIssue});
   setConsent(false);setMsg("");
  }
  function acceptSuggestion(){
   if(!suggestion||locked)return;
-  if(dirty&&!window.confirm("استخدام الخطة الجديدة من غير حفظ التعديلات الحالية؟"))return;
+  if(plan?.concept.trim()&&!window.confirm("استبدال السيناريو والمشاهد بالخطة المقترحة مع الاحتفاظ بالأبطال؟"))return;
   setPlan(suggestion.plan);setSuggestion(null);setNewTitle("");setNewForm(false);
-  setDraft(null);setDirty(true);resetVideo();setLibraryOpen(false);setStep(1);setActive(0);setError("");
+  setDirty(true);setLibraryOpen(false);setStep(1);setActive(0);setError("");
   setMsg("الخطة اتمّلت في إنشاء الإعلان. راجعها وعدّل اللي تحبه قبل الإنتاج.");
  }
  const local=()=>run(async()=>{
   if(brief.product.trim().length<2)throw Error("اكتب اسم المنتج أو فكرة الإعلان.");
-  await previewSuggestion(localPlan(brief),true);
+  await previewSuggestion(localPlan({...brief,castCount:plan?.animation.cast.length||brief.castCount}),true);
  });
  const startProject=()=>{
   if(locked||newTitle.trim().length<2)return;
@@ -246,7 +253,7 @@ export default function CartoonStudio(){
  const ai=()=>run(async()=>{
   if(!consent)throw Error("أكد الموافقة على استخدام نموذج النص الحالي.");
   if(!service.ideaPreview)throw Error("معاينة النموذج من غير حفظ لسه مش متاحة؛ استخدم المقترح المجاني.");
-  const file=ideaFile||new File([`الفكرة: ${brief.product}\nالجمهور: ${brief.audience}\nالفائدة: ${brief.benefit}\nالدعوة: ${brief.cta}\nالمدة: ${brief.seconds} ثانية\nعدد الشخصيات: ${brief.castCount}\nالأسلوب: ${brief.style}، الخلفية: ${brief.background}`],"cartoon-idea.txt",{type:"text/plain"});
+  const file=ideaFile||new File([`الفكرة: ${brief.product}\nالجمهور: ${brief.audience}\nالفائدة: ${brief.benefit}\nالدعوة: ${brief.cta}\nالمدة: ${brief.seconds} ثانية\nعدد الشخصيات: ${plan?.animation.cast.length||brief.castCount}\nالأسلوب: ${brief.style}، الخلفية: ${brief.background}`],"cartoon-idea.txt",{type:"text/plain"});
   const r=await fetch(base+"/analyze",{method:"POST",credentials:"include",headers:{"Content-Type":file.type||"application/octet-stream","X-File-Name":encodeURIComponent(file.name),"X-Analysis-Consent":"openai-cartoon","X-Studio-Idea-Preview":"1"},body:file});
   const j=await r.json();
   if(!r.ok||!j.suggestion?.productionPlan)throw Error(j.error||"تعذر التخطيط.");
@@ -362,6 +369,32 @@ export default function CartoonStudio(){
  const addScene=()=>{if(!plan||plan.scenes.length>=4)return;const n=plan.scenes.length,c=plan.animation.cast[0];change(p=>({...p,scenes:[...p.scenes,{...p.scenes[0],seconds:6,visual:"لقطة ثابتة",caption:"",script:"",sound:"",camera:"wide",motion:"static"}],animation:{...p.animation,shots:[...p.animation.shots,{sceneIndex:n,background:brief.background,placements:[{characterId:c.id,position:"center",expression:"neutral",gesture:plan.animation.renderer==="layers-v1"?"idle":"explain",pose:"stand"}],dialogue:[{id:newId("l"),speakerId:c.id,text:"",pronunciation:"",start:.3}]}]}}));setActive(n);};
  const removeScene=()=>{if(!plan||plan.scenes.length<=1)return;change(p=>({...p,scenes:p.scenes.filter((_,i)=>i!==active),animation:{...p.animation,shots:p.animation.shots.filter((_,i)=>i!==active).map((s,i)=>({...s,sceneIndex:i}))}}));setActive(0);};
  const showCharacter=(c:Character,on:boolean)=>{if(!shot)return;if(!on&&shot.dialogue.some(l=>l.speakerId===c.id)){setError("انقل حوار الشخصية قبل إزالتها من المشهد.");return;}const pl=on?[...shot.placements,{characterId:c.id,position:"center" as const,pose:"stand" as const,expression:"neutral" as const,gesture:"idle" as const}]:shot.placements.filter(p=>p.characterId!==c.id);changeShot({placements:pl.map((p,i)=>({...p,position:slot(pl.length,i)}))});};
+ const ideaAssistant=()=> <>
+ {step===1&&!libraryOpen&&<details className="admin-content-card cartoon-panel"><summary onClick={()=>{if(!suggestion)seedSuggestion();}}>مساعد إعداد الفكرة (اختياري)</summary><h3>اكتب فكرة الإعلان</h3><p>حدد البيانات الأساسية. المقترح المجاني يستخدم قوالب محلية؛ النموذج النصي المتصل اختياري ويستخدم رصيد API.</p><fieldset disabled={locked} className="cartoon-grid"><label className="admin-field cartoon-wide">المنتج أو فكرة الإعلان<textarea rows={3} maxLength={180} value={brief.product} onChange={e=>setField("product",e.target.value)} placeholder="مثال: منصة لإدارة مشروعك"/></label><label className="admin-field">الجمهور المستهدف<input maxLength={240} value={brief.audience} onChange={e=>setField("audience",e.target.value)}/></label><label className="admin-field">القيمة أو الميزة الرئيسية<input maxLength={240} value={brief.benefit} onChange={e=>setField("benefit",e.target.value)}/></label><label className="admin-field">دعوة الإجراء<input maxLength={28} value={brief.cta} onChange={e=>setField("cta",e.target.value)}/></label><Select label="القالب الإعلاني" value={brief.style} choices={{story:"قصة قصيرة",problem:"مشكلة وحل",intro:"تعريف بالخدمة"}} onChange={v=>setField("style",v)}/><Select label="الخلفية" value={brief.background} choices={bg} onChange={v=>setField("background",v)}/><label className="admin-field">المدة<select value={brief.seconds} onChange={e=>setField("seconds",Number(e.target.value))}>{[8,12,16,24,32].map(n=><option key={n} value={n}>{n} ثانية</option>)}</select></label><label className="admin-field">عدد الشخصيات<select disabled={Boolean(plan)} value={plan?.animation.cast.length||brief.castCount} onChange={e=>setField("castCount",Number(e.target.value))}>{[1,2,3,4].map(n=><option key={n}>{n}</option>)}</select></label></fieldset><div className="cartoon-actions"><button className="button" disabled={locked} onClick={local}>اقترح خطة مجانية</button></div><details className="cartoon-advanced"><summary>تخطيط إبداعي اختياري باستخدام النموذج الحالي</summary><label className="admin-field">ملف تكليف (اختياري)<input type="file" accept=".pdf,.doc,.docx,.txt,.md,.csv,.xlsx,.pptx" onChange={e=>setIdeaFile(e.target.files?.[0]||null)}/></label><label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> أوافق على إرسال الفكرة أو الملف إلى OpenAI واستخدام رصيد API.</label><button className="button button-outline" disabled={locked||!service.ideaPreview||!service.aiConfigured||!consent||(!ideaFile&&brief.product.length<2)} onClick={()=>void ai()}>ولّد الفكرة والمشاهد والحوار</button></details></details>}
+ {suggestion&&step===1&&!libraryOpen&&<section className="admin-content-card cartoon-panel" aria-label="معاينة الخطة المقترحة">
+  <h3>معاينة الخطة المقترحة</h3>
+  <p><strong>{suggestion.plan.title}</strong> · {suggestion.plan.campaign.totalDurationSeconds} ثانية</p>
+  <p>{suggestion.plan.concept}</p>
+  <p>الأبطال: {suggestion.plan.animation.cast.map(c=>c.name+(c.artwork?"":" (يحتاج اختيار من المكتبة)")+" — "+voiceNames[c.voice.voiceId||"local-msa"]).join("، ")}</p>
+  {suggestion.libraryIssue&&<small>مش كل عناصر المكتبة اتحمّلت. راجع العناصر قبل الإنتاج.</small>}
+  <div className="cartoon-grid">{suggestion.plan.scenes.map((sc,i)=>{
+   const sh=suggestion.plan.animation.shots.find(x=>x.sceneIndex===i),camera=sceneCamera(sc.camera);
+   if(!sh)return null;
+   return <article key={i} className="cartoon-placement">
+    <h4>المشهد {i+1} · {sc.seconds} ثانية</h4>
+    {sh.artwork&&<img src={assetUrl(sh.artwork.image)} alt="خلفية المشهد المقترحة" style={{width:"100%",maxHeight:112,objectFit:"contain"}}/>}
+    <p>{sc.script}</p><p>{sc.visual}</p>
+    <p><strong>التصوير:</strong> {cameraAngles[camera.angle]} · {cameraDistances[camera.distance]} · {sc.motion==="static"?"ثابت":sc.motion==="zoom-in"?"تقريب تدريجي":"ابتعاد تدريجي"}</p>
+    <p><strong>الخلفية:</strong> {sh.artwork?(suggestion.names[sh.artwork.id]||"صورة مخصصة"):bg[sh.background]} · <strong>المؤثر:</strong> {sh.effect?(suggestion.names[sh.effect.id]||"مؤثر من المكتبة"):"بدون مؤثر خاص"}</p>
+    <p><strong>الحركة:</strong> {sh.placements.map(p=>{const c=suggestion.plan.animation.cast.find(x=>x.id===p.characterId);return (c?.name||"بطل")+": "+(p.action==="walk"?"مشي":gestures[p.gesture]);}).join("، ")}</p>
+    <ul>{sh.dialogue.map(line=><li key={line.id}><strong>{suggestion.plan.animation.cast.find(c=>c.id===line.speakerId)?.name}:</strong> {line.text}</li>)}</ul>
+   </article>;
+  })}</div>
+  <p>الموسيقى: {suggestion.plan.animation.musicTrack?suggestion.names[suggestion.plan.animation.musicTrack.id]||"من المكتبة":"خلفية خفيفة من الاستوديو"}</p>
+  <p>الأداء: {suggestion.plan.animation.performancePolicy?.mode==="global"?performanceNames[suggestion.plan.animation.performancePolicy.performance]:"طبيعي"}</p>
+  <div className="cartoon-actions"><button type="button" className="button" disabled={locked} onClick={acceptSuggestion}>استخدم الخطة واملأ الحقول</button><button type="button" className="button button-outline" disabled={locked} onClick={()=>setSuggestion(null)}>رجوع للفكرة</button></div>
+ </section>}
+ </>;
  return <div className="cartoon-studio" dir="rtl">
  <section className="cartoon-hero"><div><small>ATSH AI / CONTENT STUDIO</small><h2>استوديو إنتاج الفيديو</h2><p>من الفكرة إلى فيديو أفقي أو رأسي. شخصيات، مشاهد، أصوات وإخراج على السيرفر.</p></div><div className="cartoon-status"><span className={layered.online?"cs-ready":"cs-wait"}>{layered.online?"● الاستوديو متصل":layered.configured?"● العامل غير متصل":"● إعداد السيرفر مطلوب"}</span><small>الأنيميشن على السيرفر: {layered.online?"متصل":layered.configured?"بانتظار العامل":"غير مهيأ"}</small></div></section>
  <nav className="cartoon-steps" aria-label="أقسام الاستوديو">
@@ -409,30 +442,7 @@ export default function CartoonStudio(){
  {hasPerformance&&<><Select label="طريقة إلقاء الحوار" value={quickPerformance} choices={styleChoices} onChange={setQuickPerformance}/>
  {quickAsset&&<DeliveryPreview key={JSON.stringify([quickVoice,quickScript,quickPerformance])} voice={quickVoice} text={quickSpokenText(quickScript)} performance={quickPerformance} disabled={locked} timing={{seconds:quickSeconds,onExtend:setQuickSeconds}}/>}</>}
  </fieldset><button className="button button-outline" disabled={locked||!quickAsset||!quickScript.trim()||(quickLocation==="library"&&!quickBackdrop)} onClick={quick}>جهز اللقطة للمراجعة</button></details>}
- {step===1&&!libraryOpen&&!plan&&<details className="admin-content-card cartoon-panel"><summary>مساعد إعداد الفكرة (اختياري)</summary><h3>اكتب فكرة الإعلان</h3><p>حدد البيانات الأساسية. المقترح المجاني يستخدم قوالب محلية؛ النموذج النصي المتصل اختياري ويستخدم رصيد API.</p><fieldset disabled={locked} className="cartoon-grid"><label className="admin-field cartoon-wide">المنتج أو فكرة الإعلان<textarea rows={3} maxLength={180} value={brief.product} onChange={e=>setField("product",e.target.value)} placeholder="مثال: منصة لإدارة مشروعك"/></label><label className="admin-field">الجمهور المستهدف<input maxLength={240} value={brief.audience} onChange={e=>setField("audience",e.target.value)}/></label><label className="admin-field">القيمة أو الميزة الرئيسية<input maxLength={240} value={brief.benefit} onChange={e=>setField("benefit",e.target.value)}/></label><label className="admin-field">دعوة الإجراء<input maxLength={28} value={brief.cta} onChange={e=>setField("cta",e.target.value)}/></label><Select label="القالب الإعلاني" value={brief.style} choices={{story:"قصة قصيرة",problem:"مشكلة وحل",intro:"تعريف بالخدمة"}} onChange={v=>setField("style",v)}/><Select label="الخلفية" value={brief.background} choices={bg} onChange={v=>setField("background",v)}/><label className="admin-field">المدة<select value={brief.seconds} onChange={e=>setField("seconds",Number(e.target.value))}>{[8,12,16,24,32].map(n=><option key={n} value={n}>{n} ثانية</option>)}</select></label><label className="admin-field">عدد الشخصيات<select value={brief.castCount} onChange={e=>setField("castCount",Number(e.target.value))}>{[1,2,3,4].map(n=><option key={n}>{n}</option>)}</select></label></fieldset><div className="cartoon-actions"><button className="button" disabled={locked} onClick={local}>اقترح خطة مجانية</button></div><details className="cartoon-advanced"><summary>تخطيط إبداعي اختياري باستخدام النموذج الحالي</summary><label className="admin-field">ملف تكليف (اختياري)<input type="file" accept=".pdf,.doc,.docx,.txt,.md,.csv,.xlsx,.pptx" onChange={e=>setIdeaFile(e.target.files?.[0]||null)}/></label><label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> أوافق على إرسال الفكرة أو الملف إلى OpenAI واستخدام رصيد API.</label><button className="button button-outline" disabled={locked||!service.ideaPreview||!service.aiConfigured||!consent||(!ideaFile&&brief.product.length<2)} onClick={()=>void ai()}>ولّد الفكرة والمشاهد والحوار</button></details></details>}
- {suggestion&&step===1&&!libraryOpen&&!plan&&<section className="admin-content-card cartoon-panel" aria-label="معاينة الخطة المقترحة">
-  <h3>معاينة الخطة المقترحة</h3>
-  <p><strong>{suggestion.plan.title}</strong> · {suggestion.plan.campaign.totalDurationSeconds} ثانية</p>
-  <p>{suggestion.plan.concept}</p>
-  <p>الأبطال: {suggestion.plan.animation.cast.map(c=>c.name+(c.artwork?"":" (يحتاج اختيار من المكتبة)")+" — "+voiceNames[c.voice.voiceId||"local-msa"]).join("، ")}</p>
-  {suggestion.libraryIssue&&<small>مش كل عناصر المكتبة اتحمّلت. راجع العناصر قبل الإنتاج.</small>}
-  <div className="cartoon-grid">{suggestion.plan.scenes.map((sc,i)=>{
-   const sh=suggestion.plan.animation.shots.find(x=>x.sceneIndex===i),camera=sceneCamera(sc.camera);
-   if(!sh)return null;
-   return <article key={i} className="cartoon-placement">
-    <h4>المشهد {i+1} · {sc.seconds} ثانية</h4>
-    {sh.artwork&&<img src={assetUrl(sh.artwork.image)} alt="خلفية المشهد المقترحة" style={{width:"100%",maxHeight:112,objectFit:"contain"}}/>}
-    <p>{sc.script}</p><p>{sc.visual}</p>
-    <p><strong>التصوير:</strong> {cameraAngles[camera.angle]} · {cameraDistances[camera.distance]} · {sc.motion==="static"?"ثابت":sc.motion==="zoom-in"?"تقريب تدريجي":"ابتعاد تدريجي"}</p>
-    <p><strong>الخلفية:</strong> {sh.artwork?(suggestion.names[sh.artwork.id]||"صورة مخصصة"):bg[sh.background]} · <strong>المؤثر:</strong> {sh.effect?(suggestion.names[sh.effect.id]||"مؤثر من المكتبة"):"بدون مؤثر خاص"}</p>
-    <p><strong>الحركة:</strong> {sh.placements.map(p=>{const c=suggestion.plan.animation.cast.find(x=>x.id===p.characterId);return (c?.name||"بطل")+": "+(p.action==="walk"?"مشي":gestures[p.gesture]);}).join("، ")}</p>
-    <ul>{sh.dialogue.map(line=><li key={line.id}><strong>{suggestion.plan.animation.cast.find(c=>c.id===line.speakerId)?.name}:</strong> {line.text}</li>)}</ul>
-   </article>;
-  })}</div>
-  <p>الموسيقى: {suggestion.plan.animation.musicTrack?suggestion.names[suggestion.plan.animation.musicTrack.id]||"من المكتبة":"خلفية خفيفة من الاستوديو"}</p>
-  <p>الأداء: {suggestion.plan.animation.performancePolicy?.mode==="global"?performanceNames[suggestion.plan.animation.performancePolicy.performance]:"طبيعي"}</p>
-  <div className="cartoon-actions"><button type="button" className="button" disabled={locked} onClick={acceptSuggestion}>استخدم الخطة واملأ الحقول</button><button type="button" className="button button-outline" disabled={locked} onClick={()=>setSuggestion(null)}>رجوع للفكرة</button></div>
- </section>}
+ {!plan&&ideaAssistant()}
  {plan&&step>0&&!libraryOpen&&<><section className="cartoon-project-summary"><strong>{plan.title}</strong><span>{plan.animation.cast.length} شخصيات</span><span>{plan.scenes.length} مشاهد</span><span>{plan.scenes.reduce((n,s)=>n+s.seconds,0)} ثانية</span>{dirty&&<small>تعديلات لم تُحفظ</small>}</section>
  {step===1&&<section className="admin-content-card cartoon-panel"><h3>شخصيات الإعلان</h3><p>اختار البطل من المكتبة، وبعدها اختار صوته واسمعه من غير رفع أي ملف. صور البطل والمؤثرات إعدادات منفصلة.</p><details className="cartoon-advanced" open>
  <summary>الأصوات القاهرية الستة</summary>
@@ -457,6 +467,7 @@ export default function CartoonStudio(){
   <label className="admin-field">الرسالة الأساسية<input maxLength={240} value={plan.campaign.keyMessage} onChange={e=>change(p=>({...p,campaign:{...p.campaign,keyMessage:e.target.value}}))}/></label>
   <label className="admin-field">الدعوة للإجراء<input maxLength={28} value={plan.cta} onChange={e=>change(p=>({...p,cta:e.target.value}))}/></label>
  </fieldset></section>}
+ {step===1&&ideaAssistant()}
  {(step===1||step===3)&&shot&&scene&&<section className="admin-content-card cartoon-panel"><h3>السيناريو والمشاهد والحوار</h3>
  <fieldset disabled={locked}><label className="admin-field cartoon-wide">السيناريو العام<textarea rows={3} maxLength={2500} value={plan.concept} onChange={e=>change(p=>({...p,concept:e.target.value}))}/></label></fieldset><div className="cartoon-scene-tabs">{plan.scenes.map((s,i)=><button key={i} type="button" className={active===i?"active":""} onClick={()=>setActive(i)}>مشهد {i+1} · {s.seconds}ث</button>)}{<button type="button" disabled={locked||plan.scenes.length>=4} onClick={addScene}>+ مشهد</button>}</div><fieldset disabled={locked}>
  <section className="cartoon-placement" aria-label="تصوير المشهد">
