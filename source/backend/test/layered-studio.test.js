@@ -32,3 +32,22 @@ test("location classification is restricted to reusable backgrounds",()=>{
  assert.equal(assetSchema.safeParse({...a,kind:"prop",category:"object"}).success,false);
  const {locationType,...legacy}=a;assert.equal(assetSchema.safeParse(legacy).success,true);
 });
+
+test("directional walk is explicit, silent, complete and scene-specific",()=>{
+ const images=[{pose:"stand",image:"test"}];
+ const cycle={contactA:"a",passA:"b",contactB:"c",passB:"d"};
+ const actor={characterId:"c",gesture:"idle",action:"walk",walkDirection:"left"};
+ const shot={dialogue:[],placements:[actor]};
+ const plan={campaign:{format:"16:9"},animation:{renderer:"layers-v1",shots:[shot],cast:[{id:"c",artwork:{images,walkCycles:{left:cycle}}}]}};
+ assert.equal(layeredInput(plan),plan);
+ actor.walkDirection="right";
+ assert.throws(()=>layeredInput(plan),/أربع مراحل/);
+ actor.walkDirection="left";
+ cycle.passB=cycle.passA;
+ assert.throws(()=>layeredInput(plan),/أربع مراحل/);
+ cycle.passB="d";
+ delete actor.walkDirection;
+ assert.throws(()=>layeredInput(plan),/طبقات التحريك/);
+ images.push({pose:"walk-a"},{pose:"walk-b"});
+ assert.equal(layeredInput(plan),plan);
+});

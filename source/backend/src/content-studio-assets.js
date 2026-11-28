@@ -35,7 +35,7 @@ export const accessoriesSchema=z.array(z.object({
  id:z.string().uuid(),name:z.string().trim().min(1).max(40),image:artImage,
 }).strict()).max(12).refine(v=>new Set(v.map(a=>a.id)).size===v.length,"لا تكرر الإكسسوار");
 const gaitFrames=z.object({contactA:artImage.optional(),passA:artImage.optional(),contactB:artImage.optional(),passB:artImage.optional()}).strict();
-const walkCyclesSchema=z.object({right:gaitFrames.optional(),left:gaitFrames.optional(),front:gaitFrames.optional(),back:gaitFrames.optional()}).strict();
+export const walkCyclesSchema=z.object({right:gaitFrames.optional(),left:gaitFrames.optional(),front:gaitFrames.optional(),back:gaitFrames.optional()}).strict();
 const handFrames=z.object({rest:artImage.optional(),lift:artImage.optional(),gesture:artImage.optional(),lower:artImage.optional()}).strict();
 const handCyclesSchema=z.object({right:handFrames.optional(),left:handFrames.optional()}).strict();
 const voice=z.object({voiceId:voiceIdSchema.optional(),pitch:z.number().min(-3).max(3),speed:z.number().min(.8).max(1.2),intonation:z.number().min(.8).max(1.2)}).strict();
