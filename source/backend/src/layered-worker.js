@@ -1,5 +1,5 @@
 import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
-import {voiceAvailable,synthesizeStudioVoice} from "./studio-voices.js";
+import {voiceAvailable,synthesizeStudioVoice,resolveVoicePerformance} from "./studio-voices.js";
 import {contentVideoTimeoutMinutes} from "./content-video-timeout.js";
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -76,7 +76,7 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
   if(!line||!c)return res.status(404).end();
   try{
    const {pitch,speed,intonation,voiceId}=c.voice;
-   const audio=await synthesizeStudioVoice({text:line.text,pronunciation:line.pronunciation||"",performance:line.performance,pitch,speed,intonation,voiceId});
+   const audio=await synthesizeStudioVoice({text:line.text,pronunciation:line.pronunciation||"",performance:resolveVoicePerformance(a.performancePolicy,line.performance),pitch,speed,intonation,voiceId});
    res.type("audio/wav").set("Cache-Control","no-store").send(audio);
   }catch{return res.status(502).end();}
  }));

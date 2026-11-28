@@ -42,3 +42,28 @@ test("preview and producer can pass the adjusted controls to canonical voice end
  await synthesizeStudioVoice({...line,performance:"action"});
  assert.deepEqual(inputs,[prepareVoicePerformance({...line,performance:"horror"}),prepareVoicePerformance({...line,performance:"action"})]);
 });
+
+test("per-project policy preserves line preferences while applying global or no style", async ()=>{
+ const {resolveVoicePerformance,voicePerformanceModes}=await import("../src/studio-voices.js");
+ const {performanceNames,effectivePerformance}=await import("../../src/app/admin/cartoon-plan.ts");
+ assert.equal(voicePerformanceModes.length,18);
+ assert.deepEqual([...voicePerformanceModes].sort(),Object.keys(performanceNames).sort());
+ for(const performance of voicePerformanceModes){
+   const config=prepareVoicePerformance({...line,voiceId:"local-msa",performance});
+   assert.equal(config.text,line.text);assert.equal(config.voiceId,"local-msa");
+   if(performance!=="natural")assert.notDeepEqual(config,{...line,voiceId:"local-msa"});
+ }
+ const p=localPlan({product:"إعلان اختبار",audience:"",benefit:"",cta:"",style:"story",background:"office",seconds:16,castCount:1});
+ p.animation.shots[0].dialogue[0].performance="light_comedy";
+ p.animation.shots[1].dialogue[0].performance="news";
+ for(const policy of [{mode:"none"},{mode:"line"},{mode:"global",performance:"friendly_marketing"}]){
+   const parsed=characterAnimationSchema.parse({...p.animation,performancePolicy:policy});
+   assert.deepEqual(parsed.shots.map(s=>s.dialogue[0].performance),["light_comedy","news"]);
+   assert.deepEqual(parsed.shots.map(s=>resolveVoicePerformance(parsed.performancePolicy,s.dialogue[0].performance)||"natural"),
+     parsed.shots.map(s=>effectivePerformance(policy,s.dialogue[0].performance)));
+ }
+ assert.equal(resolveVoicePerformance({mode:"none"},"sales"),undefined);
+ assert.equal(resolveVoicePerformance({mode:"global",performance:"sales"},"light_comedy"),"sales");
+ assert.equal(resolveVoicePerformance({mode:"line"},"light_comedy"),"light_comedy");
+ assert.equal(characterAnimationSchema.safeParse({...p.animation,performancePolicy:{mode:"global"}}).success,false);
+});
