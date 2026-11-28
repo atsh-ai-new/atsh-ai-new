@@ -5,8 +5,27 @@ from speech_motion import mouth_overlay
 PARTS=("left-leg","right-leg")
 CUE=re.compile(r"(?<!\w)خطو[ةه]\s+(?:(?:واحد[ةه]|جانبي[ةه])\s+)?(?:لناحي[ةه]\s+|ناحي[ةه]\s+|نحو\s+|إ?لى\s+|لل?\s*)?(?:ال)?(يمين|يسار|شمال)(?!\w)")
 ENG=re.compile(r"\b(?:a\s+|one\s+)?(?:side[ -]?step|step)\s+(?:(?:to\s+)?(?:the\s+)?)?(left|right)\b",re.I)
+NAMED=re.compile(r"^\[\s*([^:\[\]\r\n]{1,40}?)\s*:\s*([^\[\]\r\n]{1,160})\]$")
+def normalized(text):
+    return "".join(x for x in unicodedata.normalize("NFKC",str(text or "")) if unicodedata.category(x)!="Mn" and x!="ـ")
+def actor_name(text):
+    return " ".join(normalized(text).casefold().split())
+def named_cue(text,names):
+    """Return whether a named cue was tried, and its one unambiguous actor index/sign."""
+    lines=[line.strip() for line in normalized(text).splitlines()]
+    candidates=[line for line in lines if line.startswith("[") and ":" in line]
+    if not candidates:return False,None,0
+    if len(candidates)!=1 or any(direction(line) for line in lines if line not in candidates):
+        return True,None,0
+    match=NAMED.fullmatch(candidates[0])
+    if not match:return True,None,0
+    selection=[i for i,n in enumerate(names) if actor_name(n)==actor_name(match[1])]
+    sign=direction(match[2])
+    if len(selection)!=1 or not sign:return True,None,0
+    return True,selection[0],sign
+
 def direction(text):
-    clean="".join(x for x in unicodedata.normalize("NFKC",str(text or "")) if unicodedata.category(x)!="Mn" and x!="ـ")
+    clean=normalized(text)
     # Refuse ambiguity, negation and mixed directions instead of inventing blocking.
     if re.search(r"(?<!\w)(لا|بدون|من غير|مش|عكس|متاخدش|ماتاخدش|no|not|without|don't)(?!\w)",clean,re.I):return 0
     values={1 if x=="يمين" else -1 for x in CUE.findall(clean)}

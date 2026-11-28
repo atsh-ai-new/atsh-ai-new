@@ -57,6 +57,14 @@ export function validateCartoon(p:CartoonPlan):string[]{
 // Preserve the user's dialogue, never send the optional stage direction to TTS.
 export const quickMoveCues={left:"خطوة واحدة ناحية الشمال",right:"خطوة واحدة ناحية اليمين"} as const;
 export type QuickMove=""|keyof typeof quickMoveCues;
+const panelStep=/^\[[^:\[\]\r\n]{1,40}: خطوة واحدة ناحية (?:الشمال|اليمين)\]$/u;
+export function updateNamedStep(visual:string,name:string,move:QuickMove):string{
+ const other=visual.split(/\r?\n/u).filter(v=>!panelStep.test(v.trim())).join("\n").trimEnd();
+ if(!move)return other;
+ if(!name.trim()||name.length>40||/[:\[\]\r\n]/u.test(name))return visual;
+ const updated=[other,`[${name}: ${quickMoveCues[move]}]`].filter(Boolean).join("\n");
+ return updated.length<=600?updated:visual;
+}
 export const QUICK_DIALOGUE_START=.3;
 // This is a conservative estimate from a preview, not a guarantee about a new take.
 export function quickDurationForPreview(duration:number):number|null{

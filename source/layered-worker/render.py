@@ -2,7 +2,7 @@
 import base64, io, math, os, subprocess, tempfile, wave, array, sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageOps
-from grounded_step import direction, Step
+from grounded_step import direction, named_cue, Step
 from speech_motion import aperture, at as aperture_at, mouth_overlay
 FPS=25
 SLOTS={"left":.18,"center-left":.38,"center":.5,"center-right":.62,"right":.82}
@@ -102,7 +102,53 @@ def rig_frame(rig,size,t,action,gesture,amp):
             im=im.rotate(angle,Image.Resampling.BILINEAR,center=(px*w,py*h))
         c.alpha_composite(im)
     return c
-def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None):
+def actor_dimensions(size,art,n,medium=False):
+    w,h=size
+    height=min(h*(.84 if medium else .70),w*.54/max(1,n*.55)*art.height/art.width)
+    return max(1,round(height*art.width/art.height)),max(1,round(height))
+
+def resolve_grounded(size,scene,shot,actors,names):
+    """Route one grounded actor; do not guess in a duet or cross a partner's lane."""
+    count=len(actors)
+    if count not in (1,2) or scene["seconds"]<2 or scene.get("camera")=="medium":
+        return {}
+    explicit,index,cue=named_cue(scene.get("visual"),[names.get(p["characterId"],"") for p,_,_ in actors])
+    if not explicit and count==1:
+        index,cue=0,direction(scene.get("visual"))
+    if index is None or not cue:
+        return {}
+    if explicit and any(p.get("foreground") for p in shot.get("props",())):
+        return {}
+    p,pics,rig=actors[index]
+    action=p.get("action") or p.get("pose") or "stand"
+    if not rig or action not in (("stand",) if explicit else ("stand","walk")):
+        return {}
+    if explicit and p.get("gesture")!="idle":
+        return {}
+    w,_=size
+    dimensions=actor_dimensions(size,pics["stand"],count)
+    x=SLOTS[p["position"]]*w
+    # Include the full moving padded raster, not merely its resting silhouette.
+    span=dimensions[0]/2+round(dimensions[0]*.17)
+    if x-span<0 or x+span>w:
+        return {}
+    if count>1:
+        partner,art,partner_rig=actors[1-index]
+        if (partner.get("action") or partner.get("pose") or "stand")!="stand" or partner.get("gesture")!="idle":
+            return {}
+        px=SLOTS[partner["position"]]*w
+        pw,_=actor_dimensions(size,art["stand"],count)
+        if not partner_rig and "talk-open" in art and any(
+            line.get("speakerId")==partner["characterId"] for line in shot.get("dialogue",())
+        ):
+            # Replacing the companion's whole sprite could move its shoes.
+            return {}
+        if abs(px-x)<span+pw/2+max(3,w*.008):
+            return {}
+    try:return {p["characterId"]:Step(rig,cue,dimensions)}
+    except (KeyError,ValueError):return {}
+
+def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,hold_floor=False):
     w,h=canvas.size;action=placement.get("action") or placement.get("pose") or "stand";gesture=placement["gesture"];x=SLOTS[placement["position"]]*w;y=h*.87
     if medium:
         x=w*.5+(x-w*.5)*.72
@@ -120,7 +166,7 @@ def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None)
         x+=math.sin(t*1.2)*w*.055
         if action.startswith("stairs"):y+=(-1 if action=="stairs-up" else 1)*h*.13*(t/duration-.5)
     if action=="sit":y+=h*.035
-    y+=math.sin(t*3)*h*.002
+    if not hold_floor:y+=math.sin(t*3)*h*.002
     if rig and action not in ("eat","enter","exit","think","tablet"):
         body=rig_frame(rig,(max(1,round(height*stand.width/stand.height)),max(1,round(height))),t,action,gesture,amp)
         canvas.alpha_composite(body,(round(x-body.width/2),round(y-body.height)))
@@ -142,26 +188,16 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
     if any(k%2 for k in size):raise ValueError("Invalid resolution")
     stage("layered_voices")
     prepared=[(s,plan["scenes"][s["sceneIndex"]],*audio_for_scene(s,plan["scenes"][s["sceneIndex"]],voice,folder,a["speechVolume"],a["music"],a["musicVolume"],a.get("musicTrack"))) for s in sorted(a["shots"],key=lambda s:s["sceneIndex"])]
-    stage("layered_rendering"); files=[]
+    stage("layered_rendering"); files=[]; audio_files=[]
     for shot,scene,audio,lines in prepared:
         if cancelled():raise RuntimeError("cancelled")
         bg=background(size,shot); full=shot.get("artwork",{}).get("mode")=="full"
         actors=[] if full else [(p,*art_for(next(c for c in a["cast"] if c["id"]==p["characterId"]),p)) for p in shot["placements"]]
         voice_tracks={l["id"]:aperture(v) for l,_,_,v in lines} if any(rig for _,_,rig in actors) else None
-        grounded={}
-        cue=direction(scene.get("visual"))
-        if cue and len(actors)==1 and scene["seconds"]>=2 and scene.get("camera")!="medium":
-            p,pics,rig=actors[0]
-            if rig and (p.get("action") or p.get("pose") or "stand") in ("stand","walk"):
-                w,h=size;art=pics["stand"]
-                height=min(h*.70,w*.54*art.height/art.width)
-                dimensions=(max(1,round(height*art.width/art.height)),max(1,round(height)))
-                if 0<=SLOTS[p["position"]]*w-dimensions[0]*.67 and SLOTS[p["position"]]*w+dimensions[0]*.67<=w:
-                    try:grounded[p["characterId"]]=Step(rig,cue,dimensions)
-                    except ValueError:pass
+        grounded=resolve_grounded(size,scene,shot,actors,{c["id"]:c.get("name","") for c in a["cast"]})
         props=[(p,img(p["image"]),img(p["stateImage"]) if p.get("stateImage") else None) for p in shot.get("props",[])]
         out=folder/("scene-"+str(shot["sceneIndex"])+".mp4")
-        cmd=["ffmpeg","-nostdin","-loglevel","error","-y","-f","rawvideo","-pix_fmt","rgba","-s",f"{size[0]}x{size[1]}","-r",str(FPS),"-i","-","-i",str(audio),"-c:v","libx264","-threads","2","-preset","veryfast","-crf","23","-pix_fmt","yuv420p","-c:a","aac","-shortest","-movflags","+faststart",str(out)]
+        cmd=["ffmpeg","-nostdin","-loglevel","error","-y","-f","rawvideo","-pix_fmt","rgba","-s",f"{size[0]}x{size[1]}","-r",str(FPS),"-i","-","-an","-c:v","libx264","-threads","2","-preset","veryfast","-crf","23","-pix_fmt","yuv420p",str(out)]
         proc=subprocess.Popen(cmd,stdin=subprocess.PIPE)
         try:
             for frame in range(scene["seconds"]*FPS):
@@ -177,7 +213,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
                         height=min(h*p["size"],w*p["size"]*im.height/im.width);place(c,im,w*x,h*p["y"],height)
                 draw_props(False)
                 medium=scene.get("camera")=="medium" and not full and len(actors)<=2
-                for p,pics,rig in actors:actor(c,p,pics,rig,speech_at(lines,p["characterId"],t,a["mouthIntensity"],voice_tracks if rig else None),t,scene["seconds"],len(actors),medium,grounded.get(p["characterId"]))
+                for p,pics,rig in actors:actor(c,p,pics,rig,speech_at(lines,p["characterId"],t,a["mouthIntensity"],voice_tracks if rig else None),t,scene["seconds"],len(actors),medium,grounded.get(p["characterId"]),hold_floor=bool(grounded) and len(actors)==2)
                 draw_props(True)
                 # Medium presentation framing, focused on faces and upper bodies.
                 if medium:
@@ -198,10 +234,20 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
             if proc.wait(timeout=90)!=0:raise RuntimeError("Encoder failed")
         finally:
             if proc.poll() is None:proc.kill();proc.wait()
-        files.append(out)
+        files.append(out);audio_files.append(audio)
     listing=folder/"concat.txt";listing.write_text("\n".join("file '"+p.name+"'" for p in files))
+    # Encode AAC once. Per-scene AAC introduces a 1024-sample encoder delay each
+    # time; concatenating those MP4s can shift video and add a tick per cut.
+    timeline=folder/"combined-pcm.wav"
+    with wave.open(str(timeline),"wb") as target:
+        target.setnchannels(1);target.setsampwidth(2);target.setframerate(16000)
+        for audio in audio_files:
+            if cancelled():raise RuntimeError("cancelled")
+            with wave.open(str(audio),"rb") as source:
+                for _ in range((source.getnframes()+4095)//4096):
+                    target.writeframesraw(source.readframes(4096))
     final=folder/"master.mp4"
-    subprocess.run(["ffmpeg","-v","error","-y","-f","concat","-safe","1","-i",str(listing),"-c","copy","-movflags","+faststart",str(final)],check=True,timeout=60)
+    subprocess.run(["ffmpeg","-nostdin","-v","error","-y","-f","concat","-safe","1","-i",str(listing),"-i",str(timeline),"-map","0:v:0","-map","1:a:0","-c:v","copy","-c:a","aac","-movflags","+faststart",str(final)],check=True,timeout=60)
     if final.stat().st_size>25*1024*1024:raise RuntimeError("Video too large")
     return final
 

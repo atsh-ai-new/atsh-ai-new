@@ -22,6 +22,31 @@ class RenderTest(unittest.TestCase):
             probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(result)]))
             video=next(s for s in probe["streams"] if s["codec_type"]=="video")
             self.assertEqual((video["width"],video["height"]),(1920,1080))
-            self.assertTrue(any(s["codec_type"]=="audio" for s in probe["streams"]))
-            self.assertAlmostEqual(float(probe["format"]["duration"]),4,delta=.2)
+            sound=next(s for s in probe["streams"] if s["codec_type"]=="audio")
+            self.assertEqual(int(video["nb_frames"]),100)
+            self.assertAlmostEqual(float(video["start_time"]),0,delta=.005)
+            self.assertAlmostEqual(float(sound["start_time"]),0,delta=.005)
+            self.assertAlmostEqual(float(probe["format"]["duration"]),4,delta=.005)
+            with wave.open(str(Path(temp)/"combined-pcm.wav"),"rb") as combined:
+                full=combined.readframes(combined.getnframes())
+            expected=[]
+            for i in range(2):
+                with wave.open(str(Path(temp)/f"audio-{i}.wav"),"rb") as scene:
+                    self.assertEqual(scene.getnframes(),32000)
+                    expected.append(scene.readframes(scene.getnframes()))
+            self.assertEqual(full,b"".join(expected))
+            self.assertEqual(len(full),128000)
+            # Isolate two voice onsets in a separate low-resolution render of
+            # the same cuts, then inspect decoded AAC, not metadata alone.
+            plan["animation"]["music"]=False
+            for shot in shots:shot.pop("effect",None)
+            result=render(plan,lambda _:audio(),Path(temp),lambda:False,resolution=270)
+            pcm=array.array("h",subprocess.check_output(["ffmpeg","-v","error","-i",str(result),
+                "-map","0:a:0","-ac","1","-ar","16000","-f","s16le","-"]))
+            n=80
+            activity=[sum(x*x for x in pcm[i:i+n])/(n*2500**2)>.04 for i in range(0,64000,n)]
+            onsets=[i*n/16000 for i,a in enumerate(activity) if a and not(i and activity[i-1])]
+            self.assertEqual(len(onsets),2)
+            self.assertAlmostEqual(onsets[0],.3,delta=.01)
+            self.assertAlmostEqual(onsets[1],2.3,delta=.01)
 if __name__=="__main__":unittest.main()
