@@ -12,7 +12,7 @@ export const publicFaq=[
  {ar:["إزاي أفحص الدومين؟","استخدم البحث عن الدومين داخل التسعير أو كوّن طلبك. نتيجة البحث مش حجز؛ التوافر وسعر التسجيل يتأكدوا قبل الشراء."],en:["How do I check a domain?","Use domain search in the configurator or pricing screen. The result does not reserve a domain; registration availability and price are confirmed before purchase."]},
  {ar:["هل بتعملوا فيديوهات وإعلانات؟","تقدر تطلب إنتاج فيديو أو إعلان. ابعت فكرة الفيديو والجمهور والمدة واللغة المطلوبة لفريقنا عشان يراجع نطاق العمل ويقدم عرض سعر. الاستوديو أداة داخلية للفريق، مش حساب عميل."],en:["Do you produce promotional videos?","You can request video or ad production. Share the idea, audience, length and language with the team for a scoped quote. The production Studio is an internal team tool, not a customer account."]},
 ];
-export const normalizeFaqQuestion=(value)=>String(value??"").normalize("NFKC").toLowerCase().replace(/[\u064b-\u065f\u0670\sـ]+/g," ").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").trim().replace(/[?!؟،.]+$/g,"").trim();
+export const normalizeFaqQuestion=(value)=>String(value??"").normalize("NFKC").toLowerCase().replace(/[\u064b-\u065f\u0670\u0640]+/g,"").replace(/\s+/g," ").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").trim().replace(/[?!؟،.]+$/g,"").trim();
 export function defaultAssistantFaq(locale="ar"){
  return publicFaq.map(entry=>{const [question,answer]=entry[locale==="en"?"en":"ar"];return {question,answer};});
 }

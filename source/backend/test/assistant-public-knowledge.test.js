@@ -27,3 +27,14 @@ test("visitor prompt has approved routes, actual store readiness signal and cent
  assert.doesNotMatch(prompt,/\/admin|#configurator/);
  assert.match(buildVisitorInstructions({storePricingReady:true}),/"storePricingReady":true/);
 });
+
+test("diacritics and tatweel do not split Arabic FAQ words or require provider fallback",()=>{
+ let providerCalls=0;
+ const reply=(question,knowledge)=>savedAssistantAnswer(question,"ar",knowledge)??(providerCalls++,"provider");
+ assert.match(reply("إزّاي\u00a0 أَفْحَص الدومـين؟"),/مش حجز/);
+ const knowledge={faq:[{question:"إزّاي أفحص الدومين؟",answer:"رد الإدارة"}]};
+ assert.equal(reply("إزاي أفحص الدومين؟",knowledge),"رد الإدارة");
+ assert.equal(providerCalls,0);
+ assert.equal(reply("إزاي أفحص الدو مين؟"),"provider");
+ assert.equal(providerCalls,1);
+});
