@@ -4,6 +4,7 @@ import Link from "next/link";
 import {usePathname} from "next/navigation";
 import {assistantContext,guideNextStep,type NextStep} from "@/lib/assistant-navigation";
 import {trackAssistantLifecycle} from "@/lib/assistant-analytics";
+import {requestVisitorAssistant} from "@/lib/assistant-request";
 import {normalizeCatalogSectors,resolvePlacement} from "@/lib/catalog-sectors";
 import LiveSupport from "./live-support";
 import LanguageSwitch from "./language-switch";
@@ -85,11 +86,11 @@ export default function Concierge({locale="ar",embedded=false}:{locale?:"ar"|"en
    const step=guideNextStep(q,context,sectors,en,signedIn);
    setNextStep(step);
    try{
-     const history=next.filter(m=>m!==initialMessage).slice(-8).map(m=>({role:m.who==="customer"?"user":"assistant",content:m.text}));
-     const response=await fetch("/api/visitor/assistant",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:history,locale,context})});
-     const data=await response.json().catch(()=>({}));
-     if(!response.ok||typeof data.answer!=="string"||!data.answer.trim()||!["gpt","saved"].includes(data.model))throw Error(`HTTP ${response.status}: ${typeof data.error==="string"?data.error:"GPT unavailable"}`);
-     setMessages(prev=>{const updated=[...prev,{who:"assistant" as const,text:data.answer}];storeMessages(updated);return updated;});
+     const history=next.filter(m=>m!==initialMessage).slice(-8).map(m=>({role:m.who==="customer"?"user" as const:"assistant" as const,content:m.text}));
+     const {response,data}=await requestVisitorAssistant(history,locale,context);
+     if(!response.ok||typeof data.answer!=="string"||!data.answer.trim()||(data.model!=="gpt"&&data.model!=="saved"))throw Error(`HTTP ${response.status}: ${typeof data.error==="string"?data.error:"GPT unavailable"}`);
+     const answer=data.answer;
+     setMessages(prev=>{const updated=[...prev,{who:"assistant" as const,text:answer}];storeMessages(updated);return updated;});
      trackAssistantLifecycle(data.model==="saved"?"assistant_saved_replied":"assistant_gpt_replied");
    }catch(error){
      const diagnostic=error instanceof Error?error.message.slice(0,100):"Network error";
