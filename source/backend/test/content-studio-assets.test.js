@@ -52,3 +52,17 @@ test("character pack imports only library references, never inline voice or rend
  assert.throws(()=>parseReferencePack({...value,referenceAngles:[{angle:"constructor",image}]}));
  assert.throws(()=>parseReferencePack({...value,accessories:[value.accessories[0],value.accessories[0]]}));
 });
+
+test("walk directions and hand phases save as separate library images, never as a project rig",()=>{
+ const cycles={right:{contactA:image,passA:image,contactB:image,passB:image},back:{passA:image}};
+ const hands={left:{lift:image,gesture:image}};
+ const hero={kind:"hero",name:"نور",images:[{pose:"stand",image}],voice:{pitch:0,speed:1,intonation:1},walkCycles:cycles,handCycles:hands};
+ assert.deepEqual(assetSchema.parse(hero),hero);
+ assert.equal(assetSchema.safeParse({...hero,walkCycles:{front:{unknown:image}}}).success,false);
+ assert.equal(assetSchema.safeParse({...hero,walkCycles:{diagonal:{passA:image}}}).success,false);
+ assert.equal(assetSchema.safeParse({...hero,handCycles:{left:{rest:"not-webp"}}}).success,false);
+ assert.equal(assetSchema.safeParse({kind:"background",name:"لقطة",images:hero.images,walkCycles:cycles}).success,false);
+ const p=localPlan({product:"مشروع",audience:"الشركات",benefit:"عمل أسهل",cta:"ابدأ",style:"story",background:"office",seconds:8,castCount:1});
+ p.animation.cast[0].artwork={id,revision:1,images:hero.images,walkCycles:cycles};
+ assert.equal(schema.safeParse(p).success,false);
+});

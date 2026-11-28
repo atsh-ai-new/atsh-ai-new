@@ -34,23 +34,27 @@ const libraryOutfitsSchema=z.array(libraryOutfitSchema).max(3).refine(v=>new Set
 export const accessoriesSchema=z.array(z.object({
  id:z.string().uuid(),name:z.string().trim().min(1).max(40),image:artImage,
 }).strict()).max(12).refine(v=>new Set(v.map(a=>a.id)).size===v.length,"لا تكرر الإكسسوار");
+const gaitFrames=z.object({contactA:artImage.optional(),passA:artImage.optional(),contactB:artImage.optional(),passB:artImage.optional()}).strict();
+const walkCyclesSchema=z.object({right:gaitFrames.optional(),left:gaitFrames.optional(),front:gaitFrames.optional(),back:gaitFrames.optional()}).strict();
+const handFrames=z.object({rest:artImage.optional(),lift:artImage.optional(),gesture:artImage.optional(),lower:artImage.optional()}).strict();
+const handCyclesSchema=z.object({right:handFrames.optional(),left:handFrames.optional()}).strict();
 const voice=z.object({voiceId:voiceIdSchema.optional(),pitch:z.number().min(-3).max(3),speed:z.number().min(.8).max(1.2),intonation:z.number().min(.8).max(1.2)}).strict();
 export const audioData=z.string().max(1400000).refine(s=>{const b=Buffer.from(s,"base64");return b.length>=12&&b.toString("base64")===s&&((b.toString("ascii",0,4)==="RIFF"&&b.toString("ascii",8,12)==="WAVE")||b.toString("ascii",0,3)==="ID3"||(b[0]===255&&(b[1]&224)===224));},"اختر صوت WAV أو MP3 صالحًا");
 export const assetSchema=z.discriminatedUnion("kind",[
- z.object({kind:z.literal("hero"),name:z.string().trim().min(1).max(80),category:z.enum(["human","animal"]).optional(),images:heroLibraryImages,voice,rig:rigSchema.optional(),outfits:libraryOutfitsSchema.optional(),referenceAngles:referenceAnglesSchema.optional(),accessories:accessoriesSchema.optional()}).strict(),
+ z.object({kind:z.literal("hero"),name:z.string().trim().min(1).max(80),category:z.enum(["human","animal"]).optional(),images:heroLibraryImages,voice,rig:rigSchema.optional(),outfits:libraryOutfitsSchema.optional(),referenceAngles:referenceAnglesSchema.optional(),accessories:accessoriesSchema.optional(),walkCycles:walkCyclesSchema.optional(),handCycles:handCyclesSchema.optional()}).strict(),
  z.object({kind:z.enum(["background","prop"]),name:z.string().trim().min(1).max(80),category:z.enum(["background","vehicle","door","object"]).optional(),locationType:z.enum(["restaurant","school","clinic","shop","office","home","street","workshop","hospital","other"]).optional(),images:z.array(heroImage).min(1).max(3).refine(v=>new Set(v.map(x=>x.pose)).size===v.length)}).strict()
 ,
  z.object({kind:z.literal("music"),name:z.string().trim().min(1).max(80),category:z.enum(["music","effect"]),images:z.array(heroImage).length(0),audio:audioData}).strict()
-]).superRefine((asset,ctx)=>{if(asset.kind==="music")return;if(asset.kind!=="hero"){if(asset.kind!=="background"&&asset.locationType)ctx.addIssue({code:"custom",message:"تصنيف المكان للخلفيات فقط"});if(!asset.images.some(i=>i.pose==="stand"))ctx.addIssue({code:"custom",message:"أضف الصورة الأساسية"});if(asset.kind==="background"&&asset.images.length!==1)ctx.addIssue({code:"custom",message:"الخلفية صورة واحدة"});}else{if(!asset.images.length&&!asset.referenceAngles?.length)ctx.addIssue({code:"custom",message:"أضف مرجع زاوية أو صورة وضعية"});const size=[asset,...(asset.outfits||[])].reduce((n,a)=>n+a.images.reduce((m,i)=>m+i.image.length,0)+(a.rig||[]).reduce((m,i)=>m+i.image.length,0),0);const refs=[...(asset.referenceAngles||[]),...(asset.accessories||[]),...(asset.outfits||[]).flatMap(o=>o.referenceAngles||[])].reduce((n,a)=>n+a.image.length,0);if(size+refs>3400000)ctx.addIssue({code:"custom",message:"حجم أصل الشخصية أكبر من الحد المسموح"});}});
+]).superRefine((asset,ctx)=>{if(asset.kind==="music")return;if(asset.kind!=="hero"){if(asset.kind!=="background"&&asset.locationType)ctx.addIssue({code:"custom",message:"تصنيف المكان للخلفيات فقط"});if(!asset.images.some(i=>i.pose==="stand"))ctx.addIssue({code:"custom",message:"أضف الصورة الأساسية"});if(asset.kind==="background"&&asset.images.length!==1)ctx.addIssue({code:"custom",message:"الخلفية صورة واحدة"});}else{if(!asset.images.length&&!asset.referenceAngles?.length)ctx.addIssue({code:"custom",message:"أضف مرجع زاوية أو صورة وضعية"});const size=[asset,...(asset.outfits||[])].reduce((n,a)=>n+a.images.reduce((m,i)=>m+i.image.length,0)+(a.rig||[]).reduce((m,i)=>m+i.image.length,0),0);const refs=[...(asset.referenceAngles||[]),...(asset.accessories||[]),...(asset.outfits||[]).flatMap(o=>o.referenceAngles||[])].reduce((n,a)=>n+a.image.length,0);const walking=[...Object.values(asset.walkCycles||{}),...Object.values(asset.handCycles||{})].flatMap(frames=>Object.values(frames)).reduce((n,image)=>n+(image?.length||0),0);if(size+refs+walking>3400000)ctx.addIssue({code:"custom",message:"حجم أصل الشخصية أكبر من الحد المسموح"});}});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermission,requireRole,roles,route}){
  const auth=[requireAdmin,requirePermission("assistant"),requireRole(...roles)],path="/api/admin/content-studio/assets";
  app.get(path,...auth,route(async(req,res)=>{
   const q=await pool.query(`SELECT id,kind,name,archived,revision,updated_at,
     payload->>'category' AS category,payload->>'locationType' AS "locationType",
-    (kind<>'hero' OR COALESCE(jsonb_array_length(payload->'images'),0)>0) AS "renderReady"
+    (kind<>'hero' OR COALESCE((payload->'images') @> '[{"pose":"stand"}]'::jsonb,false)) AS "renderReady"
     FROM content_studio_assets ORDER BY archived,updated_at DESC LIMIT 200`);
-  res.json({assets:q.rows});
+  res.json({assets:q.rows,capabilities:{motionFrames:true}});
  }));
  app.get(path+"/:id/thumbnail",...auth,route(async(req,res)=>{
   if(!uuid.test(req.params.id))return res.status(404).end();

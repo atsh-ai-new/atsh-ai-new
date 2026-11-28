@@ -4,8 +4,8 @@ import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {assetSchema} from '../src/content-studio-assets.js';
 const root=new URL('../../',import.meta.url);
-const manifest=readFileSync(new URL('src/app/admin/studio-starter.ts',root),'utf8');
-const catalog=JSON.parse(manifest.match(/const catalog:Starter\[\]= (\[[\s\S]*?\]);/)[1]);
+const {starterArtwork}=await import("../../src/app/admin/studio-starter.ts");
+const catalog=starterArtwork();
 const images=files=>files.map(({pose,file})=>({pose,image:readFileSync(new URL('public/studio-library/'+file,root)).toString('base64')}));
 test('cinematic starter catalog contains all six Egyptian identities, animals, venues, vehicles and props',()=>{
  assert.equal(new Set(catalog.map(a=>a.kind+':'+a.name)).size,catalog.length);
@@ -20,4 +20,16 @@ test('every bundled asset and pose passes the actual production-library schema',
   const result=assetSchema.safeParse(payload);assert.ok(result.success,a.name+': '+JSON.stringify(result.error?.issues??[]));
   assert.ok(files.some(f=>f.pose==='stand'));
  }
+});
+
+test('prepared Nour walk and hand sources have 24 independent files and pass library size checks',()=>{
+ const sequence=(category,views,phases)=>Object.fromEntries(views.map(view=>[view,Object.fromEntries(phases.map(phase=>[
+  phase,readFileSync(new URL(`public/studio-library/nour-${category}-09-${view}-${phase}.webp`,root)).toString('base64')
+ ]))]));
+ const walkCycles=sequence('walk',['right','left','front','back'],['contactA','passA','contactB','passB']);
+ const handCycles=sequence('hands',['right','left'],['rest','lift','gesture','lower']);
+ assert.equal(new Set([...Object.values(walkCycles),...Object.values(handCycles)].flatMap(Object.values)).size,24);
+ const own=catalog.find(a=>a.name==='نور | قوالب الوضعيات الثابتة');
+ const result=assetSchema.safeParse({kind:'hero',name:'نور',category:'human',images:images(own.files),walkCycles,handCycles,voice:{pitch:0,speed:1,intonation:1}});
+ assert.ok(result.success,JSON.stringify(result.error?.issues??[]));
 });
