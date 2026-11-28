@@ -13,13 +13,26 @@ export type VoiceId="local-msa"|"egyptian-male"|"egyptian-female"|"egyptian-chil
 export type Voice = {voiceId?:VoiceId;engine:"tiny-ar-msa";pitch:number;speed:number;intonation:number};
 export type Character={id:string;name:string;skin:string;shirt:string;hairColor:string;hair:"short"|"long"|"bald";glasses:boolean;beard:boolean;voice:Voice;artwork?:ArtSnapshot};
 export type Placement={characterId:string;position:"left"|"center-left"|"center"|"center-right"|"right";expression:"neutral"|"happy"|"curious"|"serious";gesture:"idle"|"wave"|"point"|"explain";outfitId?:string;pose:"stand"|"sit"|"walk";action?:ArtAction};
-export const performanceNames={natural:"طبيعي",horror:"رعب هادي",action:"أكشن",suspense:"تشويق"} as const;
+export const performanceNames={
+ natural:"طبيعي",sales:"بيع مباشر",friendly_marketing:"تسويق ودي",promotion:"إعلان عرض",luxury:"إعلان فاخر",
+ light_comedy:"فكاهة خفيفة",deadpan:"سخرية جافة",energetic:"حماس",warm:"دفا",sad:"حزن",controlled_anger:"غضب متحكّم فيه",
+ storytelling:"حكي قصصي",documentary:"وثائقي",news:"تقديم إخباري",educational:"شرح تعليمي",
+ horror:"رعب هادي",action:"أكشن",suspense:"تشويق",
+} as const;
 export type VoicePerformance=keyof typeof performanceNames;
+export type PerformancePolicy={mode:"none"}|{mode:"line"}|{mode:"global";performance:VoicePerformance};
+export function effectivePerformance(policy:PerformancePolicy|undefined,line:VoicePerformance|undefined):VoicePerformance{
+ return (policy?.mode==="none"?undefined:policy?.mode==="global"?policy.performance:line)||"natural";
+}
+export function performancePolicyFor(a:Animation):PerformancePolicy{
+ return a.performancePolicy||(a.shots.some(s=>s.dialogue.some(l=>l.performance&&l.performance!=="natural"))?{mode:"line"}:{mode:"none"});
+}
+
 export type Dialogue={id:string;speakerId:string;text:string;pronunciation:string;performance?:VoicePerformance;start:number};
 export type AudioSnapshot={id:string;revision:number;audio:string};
 export type Shot={sceneIndex:number;background:"studio"|"office"|"technology";placements:Placement[];dialogue:Dialogue[];artwork?:SceneArtwork;props?:PropArtwork[];screenTexts?:ScreenText[];effect?:AudioSnapshot};
 export type Scene={seconds:number;visual:string;characters:string;lighting:string;script:string;caption:string;motion:"zoom-in"|"zoom-out"|"static";camera:string;props:string;sound:string};
-export type Animation={version:1;mode:"cartoon";renderer?:"layers-v1";cast:Character[];shots:Shot[];subtitles:boolean;music:boolean;musicTrack?:AudioSnapshot;musicVolume:number;speechVolume:number;mouthIntensity:number};
+export type Animation={version:1;mode:"cartoon";renderer?:"layers-v1";performancePolicy?:PerformancePolicy;cast:Character[];shots:Shot[];subtitles:boolean;music:boolean;musicTrack?:AudioSnapshot;musicVolume:number;speechVolume:number;mouthIntensity:number};
 export type CartoonPlan={version:1;approved:false;title:string;campaign:{objective:string;audience:string;keyMessage:string;tone:string;format:string;totalDurationSeconds:number};brand:{palette:string;logoPlacement:string;logoRules:string};concept:string;voiceover:string;musicAndSound:string;cta:string;scenes:Scene[];postProduction:string;openQuestions:string[];productionChecklist:string[];animation:Animation};
 export type Brief={product:string;audience:string;benefit:string;cta:string;style:"story"|"problem"|"intro";background:Shot["background"];seconds:number;castCount:number};
 export const newId=(prefix:string)=>prefix+"-"+Math.random().toString(36).slice(2,11);
