@@ -1,4 +1,5 @@
 import {test,expect} from "@playwright/test";
+import { openAdminNavigation,selectAdminTab } from "./admin-navigation";
 
 test("admin replaces and clears a cover, deletes the selected system and leaves other records intact",async({page})=>{
  const assetId="a".repeat(64);
@@ -31,8 +32,7 @@ test("admin replaces and clears a cover, deletes the selected system and leaves 
  });
  await page.route("**/api/site-media/**",route=>route.fulfill({contentType:"image/png",body:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jT8sAAAAASUVORK5CYII=","base64")}));
  await page.goto("/admin");
- await page.getByRole("navigation",{name:"أقسام لوحة الإدارة"}).getByRole("button",{name:"محتوى المنصة",exact:true}).click();
- await page.getByRole("navigation",{name:"أقسام لوحة الإدارة"}).getByRole("button",{name:"المنتجات",exact:true}).click();
+ await selectAdminTab(page,"محتوى المنصة","المنتجات");
  await page.getByRole("tab",{name:"أنظمة مخصصة"}).click();
  const row=page.locator(".admin-team-row").filter({hasText:"نظام الاختبار"});
  await row.getByRole("button",{name:"تغيير الغلاف"}).click();
@@ -77,8 +77,7 @@ test("admin replaces and clears a cover, deletes the selected system and leaves 
  await expect(gallery.locator('a[href="/catalog/cover-test?fullscreen=1"]')).toHaveCount(0);
  await gallery.close();
  await page.reload();
- await page.getByRole("navigation",{name:"أقسام لوحة الإدارة"}).getByRole("button",{name:"محتوى المنصة",exact:true}).click();
- await page.getByRole("navigation",{name:"أقسام لوحة الإدارة"}).getByRole("button",{name:"المنتجات",exact:true}).click();
+ await selectAdminTab(page,"محتوى المنصة","المنتجات");
  await page.getByRole("tab",{name:"أنظمة مخصصة"}).click();
  await expect(page.locator(".admin-team-row").filter({hasText:"نظام آخر"})).toBeVisible();
  await expect(row).toHaveCount(0);
@@ -99,8 +98,7 @@ test("admin navigates 105 systems using pagination, search, sector and publicati
   return route.fulfill({json:{}});
  });
  await page.goto("/admin");
- await page.getByRole("navigation",{name:"أقسام لوحة الإدارة"}).getByRole("button",{name:"محتوى المنصة",exact:true}).click();
- await page.getByRole("navigation",{name:"أقسام لوحة الإدارة"}).getByRole("button",{name:"المنتجات",exact:true}).click();
+ await selectAdminTab(page,"محتوى المنصة","المنتجات");
  await page.getByRole("tab",{name:"أنظمة مخصصة"}).click();
  const rows=page.locator(".catalog-system-row"),count=page.getByTestId("catalog-result-count"),pager=page.locator(".catalog-admin-pager");
  await expect(rows).toHaveCount(10);
@@ -160,22 +158,24 @@ test("products are nested under platform content while package and add-on pricin
   return route.fulfill({json:{}});
  });
  await page.goto("/admin");
- const nav=page.getByRole("navigation",{name:"أقسام لوحة الإدارة"});
+ const nav=await openAdminNavigation(page);
  await expect(nav.getByRole("button",{name:"المنتجات",exact:true})).toHaveCount(0);
  await nav.getByRole("button",{name:"محتوى المنصة",exact:true}).click();
  const contentButtons=nav.getByRole("button",{name:"محتوى المنصة",exact:true}).locator("..").locator(":scope > div > button");
- await expect(contentButtons).toHaveCount(3);
- for(const [index,label] of ["صفحات المنصة","المنتجات","المتاجر"].entries()){
+ await expect(contentButtons).toHaveCount(2);
+ for(const [index,label] of ["صفحات المنصة","المنتجات"].entries()){
   await expect(contentButtons.nth(index)).toHaveAccessibleName(label);
  }
- await expect(nav.getByRole("button",{name:"منشئ المحتوى",exact:true})).toHaveCount(0);
- await nav.getByRole("button",{name:"فيديو",exact:true}).click();
- const videoButtons=nav.getByRole("button",{name:"فيديو",exact:true}).locator("..").locator(":scope > div > button");
+ await expect(nav.getByRole("button",{name:"فيديوهات المنصة",exact:true})).toHaveCount(0);
+ const studio=nav.locator(":scope > div > button").and(nav.getByRole("button",{name:"الاستوديو",exact:true}));
+ await studio.click();
+ const videoButtons=studio.locator("..").locator(":scope > div > button");
  await expect(videoButtons).toHaveCount(2);
- await expect(videoButtons.nth(0)).toHaveAccessibleName("منشئ المحتوى");
+ await expect(videoButtons.nth(0)).toHaveAccessibleName("الاستوديو");
  await expect(videoButtons.nth(1)).toHaveAccessibleName("فيديوهات المنصة");
- await nav.getByRole("button",{name:"محتوى المنصة",exact:true}).click();
- await nav.getByRole("button",{name:"المنتجات",exact:true}).click();
+ await selectAdminTab(page,"محتوى المنصة","المنتجات");
+ // Stores is a product workspace tab, not a third navigation child.
+ await expect(page.getByRole("tab",{name:"متاجر",exact:true})).toBeVisible();
  const packageCard=page.locator(".admin-package-quarter-grid .admin-package-editor").first();
  await packageCard.getByLabel("السعر قبل الخصم").fill("5500");
  await packageCard.getByRole("button",{name:"حفظ الباقة",exact:true}).click();
@@ -207,19 +207,21 @@ for(const products of [true,false]){
    return route.fulfill({json:{}});
   });
   await page.goto("/admin");
-  const nav=page.getByRole("navigation",{name:"أقسام لوحة الإدارة"});
+  const nav=await openAdminNavigation(page);
   await nav.getByRole("button",{name:"محتوى المنصة",exact:true}).click();
   const product=nav.getByRole("button",{name:"المنتجات",exact:true});
   if(products){
-   await expect(nav.getByRole("button",{name:"المتاجر",exact:true})).toBeVisible();
+   await expect(nav.getByRole("button",{name:"المتاجر",exact:true})).toHaveCount(0);
    await expect(product).toBeVisible();
    await expect(nav.getByRole("button",{name:"صفحات المنصة",exact:true})).toHaveCount(0);
    await product.click();
    await expect(page.locator("#unified-package-pricing")).toBeVisible();
+   await expect(page.getByRole("tab",{name:"متاجر",exact:true})).toBeVisible();
   }else{
    await expect(nav.getByRole("button",{name:"المتاجر",exact:true})).toHaveCount(0);
    await expect(product).toHaveCount(0);
    await expect(page.locator("#unified-package-pricing")).toHaveCount(0);
+   await expect(page.getByRole("tab",{name:"متاجر",exact:true})).toHaveCount(0);
    await expect(nav.getByRole("button",{name:"صفحات المنصة",exact:true})).toBeVisible();
   }
  });

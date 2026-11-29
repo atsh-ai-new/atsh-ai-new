@@ -1,4 +1,5 @@
 import {expect,test} from "@playwright/test";
+import { openAdminNavigation,closeAdminNavigation } from "./admin-navigation";
 
 test("owner journey displays assistant milestones before generic result formatting",async({page})=>{
  const created="2026-11-28T18:00:00Z";
@@ -27,16 +28,18 @@ test("owner journey displays assistant milestones before generic result formatti
  });
  await page.route("**/api/visitor/monthly-count",route=>route.fulfill({json:{daily:8,monthly:23}}));
  await page.goto("/admin");
- const nav=page.getByRole("navigation",{name:"أقسام لوحة الإدارة"});
- const overviewGroup=nav.locator('button[aria-controls="admin-nav-overview"]');
+ const nav=await openAdminNavigation(page);
+ const overviewGroup=nav.locator(":scope > div > button").and(nav.getByRole("button",{name:"نظرة عامة",exact:true}));
  await expect(overviewGroup).toHaveText(/نظرة عامة/);
  await expect(overviewGroup).toHaveAttribute("aria-expanded","true");
- const overviewLinks=nav.locator("#admin-nav-overview");
+ const overviewLinks=nav.locator("[id="+JSON.stringify(await overviewGroup.getAttribute("aria-controls"))+"]");
  const analytics=overviewLinks.getByRole("button",{name:"تحليل الزوار",exact:true});
  await expect(nav.getByRole("button",{name:"تحليل الزوار",exact:true})).toHaveCount(1);
  await analytics.click();
+ await openAdminNavigation(page);
  await expect(analytics).toHaveAttribute("aria-current","page");
  await expect(overviewGroup).toHaveAttribute("aria-expanded","true");
+ await closeAdminNavigation(page);
  await expect(page.locator(".admin-stat").filter({hasText:"زوار اليوم"}).locator("strong")).toHaveText("8");
  await page.getByRole("button",{name:/زائر 949bd974/}).click();
  const section=page.getByRole("heading",{name:"رحلة الزائر 949bd974"}).locator("..");
@@ -45,4 +48,34 @@ test("owner journey displays assistant milestones before generic result formatti
  for(const label of ["فتح المساعد","أرسل رسالة للمساعد","تلقى ردًّا من GPT","تلقى ردًّا محفوظًا","عرض المساعد ردًّا إرشاديًا بدل GPT","فحص توفر الدومين · الخادم ردّ بنجاح","تكوين الطلب · خطأ اتصال","نتيجة إجراء"]){
   await expect(section.getByText(label,{exact:true})).toHaveCount(1);
  }
+});
+
+test("admin exposes the mobile drawer without changing desktop navigation",async({page})=>{
+ await page.route("**/api/admin/**",route=>route.fulfill({json:new URL(route.request().url()).pathname==="/api/admin/me"?{email:"owner@example.test",role:"owner",permissions:{}}:{}}));
+ await page.goto("/admin");
+ await expect(page.locator(".admin-main h1")).toHaveText("نظرة عامة");
+ const mobile=(page.viewportSize()?.width??1280)<=640;
+ const toggle=page.getByRole("button",{name:"فتح أقسام لوحة الإدارة",exact:true});
+ if(!mobile){
+  await expect(toggle).toBeHidden();
+  await expect(page.locator(".admin-sidebar")).toBeVisible();
+  return;
+ }
+ await expect(toggle).toBeVisible();
+ await expect(page.locator(".admin-sidebar")).toBeHidden();
+ const nav=await openAdminNavigation(page);
+ const panel=page.getByRole("dialog",{name:"أقسام لوحة الإدارة",exact:true});
+ await expect(panel.getByRole("button",{name:"إغلاق أقسام لوحة الإدارة",exact:true})).toBeFocused();
+ await nav.getByRole("button",{name:"العملاء",exact:true}).click();
+ await expect(page.locator(".admin-main h1")).toHaveText("نظرة عامة");
+ await nav.getByRole("button",{name:"طلبات العملاء",exact:true}).click();
+ await expect(panel).toBeHidden();
+ await expect(toggle).toBeFocused();
+ await expect(page.locator(".admin-main h1")).toHaveText("طلبات العملاء");
+ await openAdminNavigation(page);
+ await page.keyboard.press("Escape");
+ await expect(panel).toBeHidden();
+ await openAdminNavigation(page);
+ await page.mouse.click(10,30);
+ await expect(panel).toBeHidden();
 });
