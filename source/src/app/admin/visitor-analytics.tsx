@@ -106,6 +106,7 @@ export default function VisitorAnalyticsPanel({canReadJourneys}:{canReadJourneys
    if(e.kind==="scroll")return "تمرير "+e.label+"%";
    if(e.kind==="submit")return "محاولة إرسال "+(labels[e.label]||"نموذج");
    if(e.kind==="result"){
+    if(Object.hasOwn(assistantActions,e.label))return assistantActions[e.label];
     const match=e.label.match(/^(.*)_(http_ok|http_error|network_error)$/);
     if(!match)return "نتيجة إجراء";
     const outcome=match[2]==="http_ok"?"الخادم ردّ بنجاح":match[2]==="network_error"?"خطأ اتصال":"الخادم ردّ بخطأ";

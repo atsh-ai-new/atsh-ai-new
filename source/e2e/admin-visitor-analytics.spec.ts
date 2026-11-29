@@ -1,0 +1,40 @@
+import {expect,test} from "@playwright/test";
+
+test("owner journey displays assistant milestones before generic result formatting",async({page})=>{
+ const created="2026-11-28T18:00:00Z";
+ const visitId="94d92380-faf4-4ced-98ba-688f4831c7f9";
+ const visitorId="949bd974-9a98-48c5-a8ee-d3b70f2b7f78";
+ const labels=["assistant_open","assistant_message_sent","assistant_gpt_replied","assistant_saved_replied","assistant_fallback","domain_check_http_ok","order_network_error","unrecognized_result"];
+ const events=labels.map(label=>({path:"/ar",kind:"result",label,created_at:created}));
+ const journey={
+  visit_id:visitId,visitor_id:visitorId,started:created,last_seen:created,active_seconds:32,interactions:1,pages:1,
+  device:"mobile",source:"Direct",online:false,visit_type:"returning",
+  page_times:[{path:"/ar",entered:created,seconds:32,opens:1}],
+  last_action:events[4],
+ };
+ let detailRequested=false;
+ await page.route("**/api/admin/**",async route=>{
+  const url=new URL(route.request().url());
+  if(url.pathname==="/api/admin/me")return route.fulfill({json:{authenticated:true,email:"owner@example.test",role:"owner",permissions:{}}});
+  if(url.pathname==="/api/admin/visitor-analytics"){
+   const detail=url.searchParams.get("journeyDetail")===visitId;
+   detailRequested ||= detail;
+   return route.fulfill({json:{online:2,daily:8,monthly:23,total:49,week:[],pages:[],sources:[],devices:[],
+    journeyPagination:{page:1,matched:1,pageSize:20,snapshot:created},
+    journeys:[{...journey,events:detail?events:null}]}});
+  }
+  return route.fulfill({json:{}});
+ });
+ await page.route("**/api/visitor/monthly-count",route=>route.fulfill({json:{daily:8,monthly:23}}));
+ await page.goto("/admin");
+ const nav=page.getByRole("navigation",{name:"أقسام لوحة الإدارة"});
+ await nav.getByRole("button",{name:"تحليل الزوار",exact:true}).click();
+ await expect(page.locator(".admin-stat").filter({hasText:"زوار اليوم"}).locator("strong")).toHaveText("8");
+ await page.getByRole("button",{name:/زائر 949bd974/}).click();
+ const section=page.getByRole("heading",{name:"رحلة الزائر 949bd974"}).locator("..");
+ await expect(section.getByText("آخر خطوة مرصودة:",{exact:true}).locator("..")).toContainText("عرض المساعد ردًّا إرشاديًا بدل GPT");
+ expect(detailRequested).toBe(true);
+ for(const label of ["فتح المساعد","أرسل رسالة للمساعد","تلقى ردًّا من GPT","تلقى ردًّا محفوظًا","عرض المساعد ردًّا إرشاديًا بدل GPT","فحص توفر الدومين · الخادم ردّ بنجاح","تكوين الطلب · خطأ اتصال","نتيجة إجراء"]){
+  await expect(section.getByText(label,{exact:true})).toHaveCount(1);
+ }
+});
