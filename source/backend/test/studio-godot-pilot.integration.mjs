@@ -15,7 +15,7 @@ test("Godot pilot claim is disjoint from ordinary and cinema, still voices, and 
  const ids=Object.fromEntries(["godot","cancel","ordinary","cinema","saved","targeted","stale","otherReviewer"].map(x=>[x,randomUUID()]));
  const owner="studio-godot-owner@example.test",pass="studio-godot-ci-only-password",title="Internal private motion canary 53df",manifest="a".repeat(64),workerToken="c".repeat(64);
  const authorization={Authorization:"Bearer "+workerToken};
- const voice={pitch:0,speed:1,intonation:1};
+ const voice={voiceId:"egyptian-male",pitch:0,speed:1,intonation:1};
  const line={id:"fixtureLine",speakerId:"fixtureHero",text:"Scripted route fixture",start:.3};
  // An explicit rendered canvas prevents reliance on media assets in this routing test.
  const plan={approved:false,campaign:{format:"9:16"},scenes:[{seconds:3}],_studioSaved:false,animation:{renderer:"layers-v1",cast:[{id:"fixtureHero",voice}],shots:[{sceneIndex:0,artwork:{mode:"full"},placements:[],dialogue:[line]}]}};
@@ -45,7 +45,7 @@ test("Godot pilot claim is disjoint from ordinary and cinema, still voices, and 
  try{
   await pool.query("DELETE FROM owner_password_overrides WHERE id=1");
   child=spawn(process.execPath,["src/server.js"],{env:{...process.env,PORT:String(port),ADMIN_EMAIL:owner,ADMIN_PASSWORD_HASH:await bcrypt.hash(pass,4),
-   CHARACTER_SERVICE_URL:"http://127.0.0.1:"+speech.address().port,CHARACTER_SERVICE_TOKEN:"ci-local-voice-only",LAYERED_WORKER_TOKEN:workerToken,
+   CHARACTER_DIALECT_SERVICE_URL:"http://127.0.0.1:"+speech.address().port,CHARACTER_DIALECT_SERVICE_TOKEN:"ci-local-voice-only",CHARACTER_DIALECT_VOICES:JSON.stringify([voice.voiceId]),LAYERED_WORKER_TOKEN:workerToken,
    STUDIO_GODOT_PILOT_TITLE:title,STUDIO_CINEMA_DRAFT_ID:ids.cinema,STUDIO_CINEMA_PLAN_SHA256:cinemaPlanDigest(plan),STUDIO_CINEMA_MANIFEST_SHA256:manifest},
    stdio:["ignore","ignore","pipe"]});
   child.stderr.setEncoding("utf8");child.stderr.on("data",d=>trail.push(d));
@@ -95,7 +95,7 @@ test("Godot pilot claim is disjoint from ordinary and cinema, still voices, and 
   assert.equal(native.previewCacheScope,undefined);assert.equal(native.previewVoiceKeys,undefined);
   assert.equal((await claim(godot)).status,204);
   const voiceRoute=await post(worker+"voice",{id:native.id,jobToken:native.jobToken,lineId:line.id},authorization);
-  assert.equal(voiceRoute.status,200);assert.deepEqual(Buffer.from(await voiceRoute.arrayBuffer()),expectedAudio);assert.equal(voiceInput.text,line.text);
+  assert.equal(voiceRoute.status,200);assert.deepEqual(Buffer.from(await voiceRoute.arrayBuffer()),expectedAudio);assert.equal(voiceInput.text,line.text);assert.equal(voiceInput.voiceId,voice.voiceId);
   assert.equal((await post(worker+"heartbeat",{id:native.id,jobToken:native.jobToken,stage:"layered_rendering",mouthCues:true},authorization)).status,204);
   const fixture=Buffer.from("0000ftyp0000");
   assert.equal((await api(integration+ids.godot+"/result","POST","video/mp4",fixture,{Authorization:"Bearer "+native.jobToken})).status,200);
