@@ -1,6 +1,7 @@
 """CPU-only layered compositor. Artwork is prepared, never generated per frame."""
 import base64, hashlib, io, math, os, subprocess, tempfile, wave, array, sys
 from pathlib import Path
+from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from grounded_step import direction, named_cue, slow_cue, reaction_cue, Step
 from speech_motion import aperture, at as aperture_at, mouth_overlay
@@ -294,6 +295,59 @@ def label(canvas,text,position):
     b=d.textbbox((0,0),text,font=f);x=w/2;y={"top":h*.09,"middle":h*.5,"bottom":h*.92}[position]
     tw=min(w-24,b[2]-b[0]+38);th=b[3]-b[1]+24
     d.rounded_rectangle((x-tw/2,y-th/2,x+tw/2,y+th/2),radius=14,fill=(17,25,45,225));d.text((x,y),text,font=f,anchor="mm",fill="white")
+# Conservative 9:16 Facebook Reels ad mask (Meta): 14% top, 35% bottom,
+# 6% on each side. The horizontal export intentionally keeps its old layout.
+PORTRAIT_ROWS=(.185,.265,.345,.425,.505,.600)
+
+@lru_cache(maxsize=96)
+def portrait_label(text,w,h):
+    """Measure shaped text, wrap without clipping, and cache the painted tile."""
+    words=text.split()
+    if not words:return None
+    pad=max(4,round(w*.014)); gap=max(2,round(w*.006))
+    allowed=math.floor(w*.85)-2*pad
+    d=ImageDraw.Draw(Image.new("L",(1,1)))
+    def measure(line):
+        b=d.textbbox((0,0),line,font=f)
+        return b,b[2]-b[0]
+    for points in range(max(12,round(w*.037)),0,-1):
+        f=ImageFont.truetype(FONT,points)
+        lines=[]; current=""
+        for word in words:
+            candidate=f"{current} {word}" if current else word
+            if current and measure(candidate)[1]>allowed:
+                lines.append(current); current=word
+            else:current=candidate
+        lines.append(current)
+        boxes=[measure(line) for line in lines]
+        width=max(m for _,m in boxes)
+        height=sum(b[3]-b[1] for b,_ in boxes)+gap*(len(lines)-1)
+        if len(lines)<=2 and width<=allowed and height+2*pad<=h*.072:break
+    else:return None
+    tile=Image.new("RGBA",(width+2*pad,height+2*pad)); d=ImageDraw.Draw(tile)
+    d.rounded_rectangle((0,0,tile.width-1,tile.height-1),radius=pad,fill=(17,25,45,235))
+    y=pad
+    for line,(b,extent) in zip(lines,boxes):
+        d.text(((tile.width-extent)//2-b[0],y-b[1]),line,font=f,fill="white")
+        y+=b[3]-b[1]+gap
+    return tile
+
+def portrait_screen_rows(screen_texts):
+    # Reserve row 0 for a headline and row 5 for timed dialogue. Assign
+    # persistent rows so screen text does not jump when a speaker starts.
+    preferences={"top":(1,2,3,4),"middle":(3,2,4,1),"bottom":(4,3,2,1)}
+    taken=set(); result=[]
+    for item in screen_texts:
+        row=next(i for i in preferences[item["position"]] if i not in taken)
+        taken.add(row); result.append((item,row))
+    return result
+
+def paint_portrait_label(canvas,text,row):
+    tile=portrait_label(text,*canvas.size)
+    if tile is None:return
+    w,h=canvas.size
+    canvas.alpha_composite(tile,((w-tile.width)//2,round(h*PORTRAIT_ROWS[row]-tile.height/2)))
+
 def scene_camera(value):
     """The API transports this in the existing camera string; keep old plans valid."""
     distance, _, angle = (value or "").partition(":")
@@ -340,6 +394,8 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
     stage("layered_rendering"); files=[]; audio_files=[]
     for shot,scene,audio,lines in prepared:
         if cancelled():raise RuntimeError("cancelled")
+        portrait=size[0]<size[1]
+        text_rows=portrait_screen_rows(shot.get("screenTexts",[])) if portrait else []
         bg=background(size,shot); full=shot.get("artwork",{}).get("mode")=="full"
         actors=[] if full else [(p,*art_for(next(c for c in a["cast"] if c["id"]==p["characterId"]),p)) for p in shot["placements"]]
         distance,angle=scene_camera(scene.get("camera"))
@@ -380,12 +436,20 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
                     c=c.resize(size,Image.Resampling.BILINEAR,box=box)
                 if scene["motion"]!="static" and not grounded:
                     f=1+.06*(t/scene["seconds"] if scene["motion"]=="zoom-in" else 1-t/scene["seconds"]);c=ImageOps.fit(c.resize((round(w*f),round(h*f)),Image.Resampling.BILINEAR),size) if f==1 else c.resize((round(w*f),round(h*f)),Image.Resampling.BILINEAR).crop(((round(w*f)-w)//2,(round(h*f)-h)//2,(round(w*f)+w)//2,(round(h*f)+h)//2))
-                if scene.get("caption"):label(c,scene["caption"],"top")
-                for s in shot.get("screenTexts",[]):
-                    if s["start"]<=t<s["end"]:label(c,s["text"],s["position"])
-                if a["subtitles"]:
-                    for l,start,end,_ in lines:
-                        if start<=t*16000<end:label(c,l["text"],"bottom")
+                if portrait:
+                    if scene.get("caption"):paint_portrait_label(c,scene["caption"],0)
+                    for s,row in text_rows:
+                        if s["start"]<=t<s["end"]:paint_portrait_label(c,s["text"],row)
+                    if a["subtitles"]:
+                        for l,start,end,_ in lines:
+                            if start<=t*16000<end:paint_portrait_label(c,l["text"],5)
+                else:
+                    if scene.get("caption"):label(c,scene["caption"],"top")
+                    for s in shot.get("screenTexts",[]):
+                        if s["start"]<=t<s["end"]:label(c,s["text"],s["position"])
+                    if a["subtitles"]:
+                        for l,start,end,_ in lines:
+                            if start<=t*16000<end:label(c,l["text"],"bottom")
                 proc.stdin.write(c.tobytes())
             proc.stdin.close()
             if proc.wait(timeout=90)!=0:raise RuntimeError("Encoder failed")
