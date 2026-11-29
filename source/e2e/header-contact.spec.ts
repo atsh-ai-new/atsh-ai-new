@@ -224,7 +224,7 @@ for(const role of ["admin","viewer"] as const){
 }
 
 test("owner changes a single team permission and sees the persisted result after refresh",async({page})=>{
- let member={id:"team-test",email:"manager@example.test",display_name:"مدير اختباري",role:"admin",is_active:true,permission_overrides:{} as Record<string,boolean>};
+ let member={id:"team-test",email:"manager@example.test",display_name:"مدير اختباري",role:"admin",is_active:true,permission_overrides:{} as Record<string,boolean>,permissions:{team:false} as Record<string,boolean>};
  const writes:Record<string,boolean>[]=[];
  await page.route("**/api/admin/**",route=>{
   const path=new URL(route.request().url()).pathname;
@@ -232,7 +232,7 @@ test("owner changes a single team permission and sees the persisted result after
   if(path==="/api/admin/team")return route.fulfill({json:{members:[member]}});
   if(path==="/api/admin/team/team-test"&&route.request().method()==="PATCH"){
    const permissions=route.request().postDataJSON().permissions;writes.push(permissions);
-   member={...member,permission_overrides:permissions};
+   member={...member,permission_overrides:{...member.permission_overrides,...permissions},permissions:{...member.permissions,...permissions}};
    return route.fulfill({json:{member}});
   }
   return route.fulfill({json:{}});

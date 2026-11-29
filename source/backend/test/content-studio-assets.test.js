@@ -120,7 +120,7 @@ test("authenticated walking lookup matches exact immutable source revision and r
   return {rowCount:1,rows:[{revision:rev,frames}]};
  }};
  const authenticate=()=>{}, studioPermission=()=>{};
- registerStudioAssetRoutes(app,{pool,requireAdmin:authenticate,requirePermission:key=>{assert.equal(key,"assistant");return studioPermission;},route:f=>f});
+ registerStudioAssetRoutes(app,{pool,requireAdmin:authenticate,requirePermission:key=>{assert.equal(key,"studio");return studioPermission;},route:f=>f});
  const handlers=methods.get["/api/admin/content-studio/assets/:id/walk/:direction"];
  assert.deepEqual(handlers.slice(0,-1),[authenticate,studioPermission]);
  const request=async(revision, direction)=>{

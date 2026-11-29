@@ -17,7 +17,7 @@ test("the owner sees a distinct installed-catalog Cairene ID per stable native c
  const app=express();
  registerStudioStockroom(app,{
   requireAdmin:(req,res,next)=>req.get("x-test-role")?next():res.sendStatus(401),
-  requirePermission:key=>(req,res,next)=>key==="assistant"&&["owner","studio"].includes(req.get("x-test-role"))?next():res.sendStatus(403),
+  requirePermission:key=>(req,res,next)=>key==="studio"&&["owner","studio"].includes(req.get("x-test-role"))?next():res.sendStatus(403),
   route:fn=>(req,res,next)=>Promise.resolve(fn(req,res)).catch(next),
  },{directory:root,allowFull:true});
  const server=app.listen(0,"127.0.0.1");

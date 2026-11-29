@@ -75,7 +75,7 @@ export function characterDraftView(row){
   return {...row,production_plan:plan,has_video:Boolean(row.video_size),studioSaved:_studioSaved!==false,studioTargetId:_studioTarget?.id||null,progress:_jobProgress||null,productionError:_productionError||null,cancelRequested:Boolean(_cancelRequested)};
 }
 export function registerCharacterRoutes(app,{pool,requireAdmin,requirePermission,route,rateLimit,updateSchema,auditChange}){
- const auth=[requireAdmin,requirePermission("assistant")];
+ const auth=[requireAdmin,requirePermission("studio")];
  const uuid=/^[0-9a-f-]{36}$/i;
  registerPortraitRoutes(app,{pool,auth,route,rateLimit,auditChange});
  registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange});
