@@ -35,7 +35,7 @@ export const accessoriesSchema=z.array(z.object({
  id:z.string().uuid(),name:z.string().trim().min(1).max(40),image:artImage,
 }).strict()).max(12).refine(v=>new Set(v.map(a=>a.id)).size===v.length,"لا تكرر الإكسسوار");
 const gaitFrames=z.object({contactA:artImage.optional(),passA:artImage.optional(),contactB:artImage.optional(),passB:artImage.optional()}).strict();
-const walkCyclesSchema=z.object({right:gaitFrames.optional(),left:gaitFrames.optional(),front:gaitFrames.optional(),back:gaitFrames.optional()}).strict();
+export const walkCyclesSchema=z.object({right:gaitFrames.optional(),left:gaitFrames.optional(),front:gaitFrames.optional(),back:gaitFrames.optional()}).strict();
 const handFrames=z.object({rest:artImage.optional(),lift:artImage.optional(),gesture:artImage.optional(),lower:artImage.optional()}).strict();
 const handCyclesSchema=z.object({right:handFrames.optional(),left:handFrames.optional()}).strict();
 const voice=z.object({voiceId:voiceIdSchema.optional(),pitch:z.number().min(-3).max(3),speed:z.number().min(.8).max(1.2),intonation:z.number().min(.8).max(1.2)}).strict();
@@ -62,6 +62,15 @@ export function registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermissi
   const image=q.rows[0]?.image;
   if(!validWebp(image))return res.status(404).end();
   res.set("Cache-Control","private, max-age=300").type("image/webp").send(Buffer.from(image,"base64"));
+ }));
+ app.get(path+"/:id/walk/:direction",...auth,route(async(req,res)=>{
+  const {id,direction}=req.params,rev=Number(req.query.revision);
+  if(!uuid.test(id)||!["right","left","front","back"].includes(direction)||!Number.isSafeInteger(rev)||rev<1||rev>2147483647)return res.status(400).json({error:"اتجاه أو إصدار غير صالح."});
+  const q=await pool.query("SELECT revision,payload->'walkCycles'->$2::text AS frames FROM content_studio_assets WHERE id=$1 AND revision=$3 AND kind='hero' AND NOT archived",[id,direction,rev]);
+  if(!q.rowCount)return res.status(409).json({error:"إصدار الشخصية اتغير أو مش متاح. اختار الشخصية من المكتبة من جديد."});
+  const parsed=gaitFrames.safeParse(q.rows[0].frames);
+  if(!parsed.success||Object.keys(parsed.data).length!==4||new Set(Object.values(parsed.data)).size!==4)return res.status(404).json({error:"مراحل المشي لهذا الاتجاه مش مكتملة."});
+  res.set("Cache-Control","private, no-store").json({revision:q.rows[0].revision,frames:parsed.data});
  }));
  app.get(path+"/:id",...auth,route(async(req,res)=>{
   if(!uuid.test(req.params.id))return res.status(404).end();

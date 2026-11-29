@@ -1,6 +1,7 @@
 """CPU-only layered compositor. Artwork is prepared, never generated per frame."""
-import base64, io, math, os, subprocess, tempfile, wave, array, sys
+import base64, hashlib, io, math, os, subprocess, tempfile, wave, array, sys
 from pathlib import Path
+from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from grounded_step import direction, named_cue, slow_cue, reaction_cue, Step
 from speech_motion import aperture, at as aperture_at, mouth_overlay
@@ -48,6 +49,24 @@ def read_pcm(path):
     a=array.array("h");a.frombytes(raw)
     if sys.byteorder!="little":a.byteswap()
     return a
+def dialogue_duck_envelope(total, lines):
+    # Fade down 70 ms before the decoded speech and recover over 180 ms.
+    # The lowest envelope wins where consecutive speakers' fades overlap.
+    attack, release, floor = 1120, 2880, .16
+    gains = [1.0] * total
+    for _, start, end, _ in lines:
+        if end <= start:
+            continue
+        for i in range(max(0, start-attack), min(total, end+release)):
+            if i < start:
+                gain = floor + (1-floor)*(start-i)/attack
+            elif i < end:
+                gain = floor
+            else:
+                gain = floor + (1-floor)*(i-end)/release
+            gains[i] = min(gains[i], gain)
+    return gains
+
 def audio_for_scene(shot,scene,voice,folder,volume,music,music_volume,track=None):
     total=scene["seconds"]*16000; mix=[0.0]*total; lines=[]
     last=0
@@ -57,17 +76,18 @@ def audio_for_scene(shot,scene,voice,folder,volume,music,music_volume,track=None
         end=min(end,total);last=end
         for j,k in enumerate(v[:end-start]):mix[start+j]+=k*volume
         lines.append((l,start,end,v))
+    gains = dialogue_duck_envelope(total, lines) if shot.get("effect") or music else None
     def mix_clip(data,gain,loop=False):
         path=folder/"clip.audio";path.write_bytes(base64.b64decode(data,validate=True));samples=read_pcm(path)
         if not samples:return
-        for i in range(total if loop else min(total,len(samples))):mix[i]+=samples[i%len(samples)]*gain
+        for i in range(total if loop else min(total,len(samples))):mix[i]+=samples[i%len(samples)]*gain*gains[i]
     if shot.get("effect"):mix_clip(shot["effect"]["audio"],.35)
     if music and track:mix_clip(track["audio"],music_volume,True)
     elif music:
         # Original unobtrusive synthetic bed; no sample or third-party song.
         for i in range(total):
             t=i/16000; fading=min(1,t/.25,(total-i)/4000)
-            mix[i]+=800*music_volume*fading*(math.sin(2*math.pi*130.8128*t)+.45*math.sin(2*math.pi*196*t))
+            mix[i]+=800*music_volume*fading*gains[i]*(math.sin(2*math.pi*130.8128*t)+.45*math.sin(2*math.pi*196*t))
     out=folder/("audio-"+str(shot["sceneIndex"])+".wav")
     a=array.array("h",(int(max(-32768,min(32767,v))) for v in mix))
     if sys.byteorder!="little":a.byteswap()
@@ -82,11 +102,34 @@ def speech_at(lines,cid,t,intensity,tracks=None):
             amp=math.sqrt(sum(x*x for x in samples)/max(1,len(samples)))
             return min(1,amp/2200*intensity)
     return 0
+WALK_PHASES=("contactA","passA","contactB","passB")
+def library_walk_frames(cycle):
+    encoded=[cycle.get(k) for k in WALK_PHASES]
+    if any(not v for v in encoded) or len(set(encoded))!=4:return []
+    try:
+        art=[img(v) for v in encoded]
+        if len(set(i.size for i in art))!=1 or len({hashlib.sha256(i.tobytes()).digest() for i in art})!=4:return []
+        marks=[i.getchannel("A").point(lambda a:255 if a>=128 else 0).getbbox() for i in art]
+        if any(not b or b[0]==0 or b[1]==0 or b[2]==i.width or b[3]==i.height for i,b in zip(art,marks)):return []
+        if max(b[3] for b in marks)-min(b[3] for b in marks)>art[0].height*.045:return []
+        if max(b[3]-b[1] for b in marks)-min(b[3]-b[1] for b in marks)>art[0].height*.06:return []
+        return list(zip(art,marks))
+    except (ValueError,OSError,TypeError):return []
+
+def library_walk_frame(t):
+    # Four anchored independent artwork phases; ~112 steps/minute, contact holds a bit longer.
+    return next(i for i,until in enumerate((.30,.54,.84,1.08)) if (t%1.08)<until)
+
 def art_for(character,placement):
     a=character["artwork"]
     if placement.get("outfitId"):a=next(o for o in a.get("outfits",[]) if o["id"]==placement["outfitId"])
     pictures={i["pose"]:img(i["image"]) for i in a["images"]}
     rig={i["part"]:(img(i["image"]),i["pivotX"],i["pivotY"]) for i in a.get("rig",[])}
+    direction=placement.get("walkDirection")
+    if direction and not placement.get("outfitId"):
+        frames=library_walk_frames(a.get("walkCycles",{}).get(direction,{}))
+        if not frames:raise ValueError("Invalid or unregistered library walk artwork")
+        pictures["_library_walk"]=frames
     return pictures,rig
 def rig_frame(rig,size,t,action,gesture,amp):
     # Common registration canvas, transparent artwork. Rotate disconnected limb layers around artist-specified pivots.
@@ -169,6 +212,16 @@ def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,
         y=h*.93
     height=min(h*(.84 if medium else .70),w*.54/max(1,n*.55)*pictures["stand"].height/pictures["stand"].width)
     stand=pictures["stand"]
+    if action=="walk" and "_library_walk" in pictures:
+        frames=pictures["_library_walk"];im,b=frames[library_walk_frame(t)]
+        sb=stand.getchannel("A").getbbox()
+        target=height*((sb[3]-sb[1])/stand.height if sb else 1)
+        scale=min(target/max(q[3]-q[1] for _,q in frames),
+                  2*max(1,min(x,w-x)-2)/im.width)
+        rw,rh=max(1,round(im.width*scale)),max(1,round(im.height*scale))
+        canvas.alpha_composite(im.resize((rw,rh),Image.Resampling.LANCZOS),
+                               (round(x-rw/2),round(y-b[3]*rh/im.height)))
+        return
     if step:
         body=step.frame(t,amp)
         canvas.alpha_composite(body,(round(x-body.width/2),round(y-body.height)))
@@ -242,6 +295,59 @@ def label(canvas,text,position):
     b=d.textbbox((0,0),text,font=f);x=w/2;y={"top":h*.09,"middle":h*.5,"bottom":h*.92}[position]
     tw=min(w-24,b[2]-b[0]+38);th=b[3]-b[1]+24
     d.rounded_rectangle((x-tw/2,y-th/2,x+tw/2,y+th/2),radius=14,fill=(17,25,45,225));d.text((x,y),text,font=f,anchor="mm",fill="white")
+# Conservative 9:16 Facebook Reels ad mask (Meta): 14% top, 35% bottom,
+# 6% on each side. The horizontal export intentionally keeps its old layout.
+PORTRAIT_ROWS=(.185,.265,.345,.425,.505,.600)
+
+@lru_cache(maxsize=96)
+def portrait_label(text,w,h):
+    """Measure shaped text, wrap without clipping, and cache the painted tile."""
+    words=text.split()
+    if not words:return None
+    pad=max(4,round(w*.014)); gap=max(2,round(w*.006))
+    allowed=math.floor(w*.85)-2*pad
+    d=ImageDraw.Draw(Image.new("L",(1,1)))
+    def measure(line):
+        b=d.textbbox((0,0),line,font=f)
+        return b,b[2]-b[0]
+    for points in range(max(12,round(w*.037)),0,-1):
+        f=ImageFont.truetype(FONT,points)
+        lines=[]; current=""
+        for word in words:
+            candidate=f"{current} {word}" if current else word
+            if current and measure(candidate)[1]>allowed:
+                lines.append(current); current=word
+            else:current=candidate
+        lines.append(current)
+        boxes=[measure(line) for line in lines]
+        width=max(m for _,m in boxes)
+        height=sum(b[3]-b[1] for b,_ in boxes)+gap*(len(lines)-1)
+        if len(lines)<=2 and width<=allowed and height+2*pad<=h*.072:break
+    else:return None
+    tile=Image.new("RGBA",(width+2*pad,height+2*pad)); d=ImageDraw.Draw(tile)
+    d.rounded_rectangle((0,0,tile.width-1,tile.height-1),radius=pad,fill=(17,25,45,235))
+    y=pad
+    for line,(b,extent) in zip(lines,boxes):
+        d.text(((tile.width-extent)//2-b[0],y-b[1]),line,font=f,fill="white")
+        y+=b[3]-b[1]+gap
+    return tile
+
+def portrait_screen_rows(screen_texts):
+    # Reserve row 0 for a headline and row 5 for timed dialogue. Assign
+    # persistent rows so screen text does not jump when a speaker starts.
+    preferences={"top":(1,2,3,4),"middle":(3,2,4,1),"bottom":(4,3,2,1)}
+    taken=set(); result=[]
+    for item in screen_texts:
+        row=next(i for i in preferences[item["position"]] if i not in taken)
+        taken.add(row); result.append((item,row))
+    return result
+
+def paint_portrait_label(canvas,text,row):
+    tile=portrait_label(text,*canvas.size)
+    if tile is None:return
+    w,h=canvas.size
+    canvas.alpha_composite(tile,((w-tile.width)//2,round(h*PORTRAIT_ROWS[row]-tile.height/2)))
+
 def scene_camera(value):
     """The API transports this in the existing camera string; keep old plans valid."""
     distance, _, angle = (value or "").partition(":")
@@ -288,6 +394,8 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
     stage("layered_rendering"); files=[]; audio_files=[]
     for shot,scene,audio,lines in prepared:
         if cancelled():raise RuntimeError("cancelled")
+        portrait=size[0]<size[1]
+        text_rows=portrait_screen_rows(shot.get("screenTexts",[])) if portrait else []
         bg=background(size,shot); full=shot.get("artwork",{}).get("mode")=="full"
         actors=[] if full else [(p,*art_for(next(c for c in a["cast"] if c["id"]==p["characterId"]),p)) for p in shot["placements"]]
         distance,angle=scene_camera(scene.get("camera"))
@@ -328,12 +436,20 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
                     c=c.resize(size,Image.Resampling.BILINEAR,box=box)
                 if scene["motion"]!="static" and not grounded:
                     f=1+.06*(t/scene["seconds"] if scene["motion"]=="zoom-in" else 1-t/scene["seconds"]);c=ImageOps.fit(c.resize((round(w*f),round(h*f)),Image.Resampling.BILINEAR),size) if f==1 else c.resize((round(w*f),round(h*f)),Image.Resampling.BILINEAR).crop(((round(w*f)-w)//2,(round(h*f)-h)//2,(round(w*f)+w)//2,(round(h*f)+h)//2))
-                if scene.get("caption"):label(c,scene["caption"],"top")
-                for s in shot.get("screenTexts",[]):
-                    if s["start"]<=t<s["end"]:label(c,s["text"],s["position"])
-                if a["subtitles"]:
-                    for l,start,end,_ in lines:
-                        if start<=t*16000<end:label(c,l["text"],"bottom")
+                if portrait:
+                    if scene.get("caption"):paint_portrait_label(c,scene["caption"],0)
+                    for s,row in text_rows:
+                        if s["start"]<=t<s["end"]:paint_portrait_label(c,s["text"],row)
+                    if a["subtitles"]:
+                        for l,start,end,_ in lines:
+                            if start<=t*16000<end:paint_portrait_label(c,l["text"],5)
+                else:
+                    if scene.get("caption"):label(c,scene["caption"],"top")
+                    for s in shot.get("screenTexts",[]):
+                        if s["start"]<=t<s["end"]:label(c,s["text"],s["position"])
+                    if a["subtitles"]:
+                        for l,start,end,_ in lines:
+                            if start<=t*16000<end:label(c,l["text"],"bottom")
                 proc.stdin.write(c.tobytes())
             proc.stdin.close()
             if proc.wait(timeout=90)!=0:raise RuntimeError("Encoder failed")

@@ -67,3 +67,31 @@ test("per-project policy preserves line preferences while applying global or no 
  assert.equal(resolveVoicePerformance({mode:"line"},"light_comedy"),"light_comedy");
  assert.equal(characterAnimationSchema.safeParse({...p.animation,performancePolicy:{mode:"global"}}).success,false);
 });
+
+test("dialect roster distinguishes failed verification from missing models, preserving exact generation identity",async()=>{
+ const {onlineVoiceCatalog,synthesizeStudioVoice}=await import("../src/studio-voices.js");
+ const settings={CHARACTER_DIALECT_SERVICE_URL:"http://dialect-voice:8080",CHARACTER_DIALECT_SERVICE_TOKEN:"t",CHARACTER_DIALECT_VOICES:'["egyptian-child-female"]',CHARACTER_SERVICE_URL:"http://local-voice:8080",CHARACTER_SERVICE_TOKEN:"l"};
+ const original=Object.fromEntries(Object.keys(settings).map(k=>[k,process.env[k]])), fetchWas=globalThis.fetch;
+ Object.assign(process.env,settings);
+ try{
+  const id="egyptian-child-female", entry=async()=> (await onlineVoiceCatalog()).find(v=>v.id===id);
+  globalThis.fetch=async()=>{throw Error("provider down")};
+  assert.deepEqual(await entry(),{id,available:false,verified:false,provisional:false});
+  globalThis.fetch=async()=>Response.json({voices:[]});
+  assert.deepEqual(await entry(),{id,available:false,verified:true,provisional:false});
+  globalThis.fetch=async()=>Response.json({voices:[id]});
+  assert.deepEqual(await entry(),{id,available:true,verified:true,provisional:false});
+  const calls=[];
+  globalThis.fetch=async(url,options)=>{calls.push({url:String(url),body:JSON.parse(options.body)});return new Response(null,{status:503})};
+  await assert.rejects(synthesizeStudioVoice({text:"أهلا",voiceId:id}),/Voice service failed/);
+  assert.deepEqual(calls,[{url:"http://dialect-voice:8080/voice-preview",body:{text:"أهلا",pitch:0,intonation:1,voiceId:id}}]);
+  await assert.rejects(synthesizeStudioVoice({text:"أهلا"}),/Voice service failed/);
+  assert.equal(calls[1].url,"http://local-voice:8080/voice-preview");
+  process.env.CHARACTER_DIALECT_VOICES="[]";
+  await assert.rejects(synthesizeStudioVoice({text:"أهلا",voiceId:id}),/غير مجهز/);
+  assert.equal(calls.length,2);
+ }finally{
+  globalThis.fetch=fetchWas;
+  for(const [k,v] of Object.entries(original))if(v===undefined)delete process.env[k];else process.env[k]=v;
+ }
+});
