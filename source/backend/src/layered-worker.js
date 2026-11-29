@@ -2,6 +2,8 @@ import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
 import {voiceAvailable,synthesizeStudioVoice,resolveVoicePerformance,prepareVoicePerformance} from "./studio-voices.js";
 import {contentVideoTimeoutMinutes} from "./content-video-timeout.js";
 
+import {studioCinemaConfig,studioCinemaProtectedDraftId,validCinemaDigest,cinemaPreviewEligible} from "./studio-cinema.js";
+
 export const completeWalk=cycle=>new Set(["contactA","passA","contactB","passB"].map(key=>cycle?.[key]).filter(Boolean)).size===4;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const key=/^[a-f0-9]{64}$/;
@@ -47,25 +49,32 @@ export function layeredInput(plan){
  }
  return plan;
 }
-export const layeredCancelSQL="UPDATE content_studio_drafts SET status='reviewed',updated_at=now(),production_plan=(production_plan-'_jobToken'-'_jobProgress'-'_rendererJobId'-'_cancelRequested')||jsonb_build_object('_productionError','character_cancelled') WHERE id=$1 AND status='generating' AND production_plan->>'_jobProgress' IN ('layered_queued','layered_running','layered_voices','layered_rendering') RETURNING id";
+export const layeredCancelSQL="UPDATE content_studio_drafts SET status='reviewed',updated_at=now(),production_plan=(production_plan-'_jobToken'-'_jobProgress'-'_rendererJobId'-'_cancelRequested'-'_cinemaManifest')||jsonb_build_object('_productionError','character_cancelled') WHERE id=$1 AND status='generating' AND production_plan->>'_jobProgress' IN ('layered_queued','layered_running','layered_voices','layered_rendering') RETURNING id";
 export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange}){
- let lastSeen=0,lastCacheSeen=0,lastMouthCuesSeen=0;
+ let lastSeen=0,lastCacheSeen=0,lastMouthCuesSeen=0,cinemaSeenAt=0,lastCinemaManifest=null;
  const base="/api/admin/content-studio",api="/api/integrations/layered-worker";
  const limit=()=>rateLimit({windowMs:60000,limit:40,standardHeaders:"draft-8",legacyHeaders:false});
  const authenticate=(req,res,next)=>{if(!layeredConfigured()||!layeredAuthorized(req.get("authorization")))return res.status(401).end();lastSeen=Date.now();next();};
  app.get(base+"/layered/status",...auth,route(async(_req,res)=>res.set("Cache-Control","no-store").json({configured:layeredConfigured(),online:layeredConfigured()&&Date.now()-lastSeen<90000,shotCache:Date.now()-lastCacheSeen<90000,mouthCues:Date.now()-lastMouthCuesSeen<90000})));
  app.post(base+"/:id/layered",...auth,limit(),route(async(req,res)=>{
   if(!uuid.test(req.params.id))return res.status(404).end();
+  const protectedDraft=studioCinemaProtectedDraftId()===req.params.id.toLowerCase();
+  const pilot=protectedDraft?studioCinemaConfig():null;
+  if(protectedDraft&&req.admin.role!=="owner")return res.status(404).end();
+  if(protectedDraft&&(!pilot||lastCinemaManifest!==pilot.manifest||Date.now()-cinemaSeenAt>=90000))return res.status(503).json({error:"عامل الإخراج السينمائي الخاص غير متصل."});
   if(!layeredConfigured())return res.status(503).json({error:"محرك الأنيميشن على السيرفر غير مهيأ."});
   const c=await pool.connect();
   try{
    await c.query("BEGIN");
    const q=await c.query("SELECT status,production_plan FROM content_studio_drafts WHERE id=$1 FOR UPDATE",[req.params.id]);
    if(!q.rowCount||q.rows[0].status!=="reviewed"){await c.query("ROLLBACK");return res.status(409).json({error:"احفظ واعتمد المشروع أولًا."});}
-   try{const plan=layeredInput(q.rows[0].production_plan);
-    if(Date.now()-lastMouthCuesSeen>=90000&&plan.animation.shots.some(s=>s.dialogue.some(l=>l.mouthCues?.length)))throw Error("محرك الإخراج المتصل لا يدعم ضبط أشكال الفم بعد.");
+   if(pilot&&!cinemaPreviewEligible(q.rows[0].production_plan,pilot)){
+    await c.query("ROLLBACK");return res.status(409).json({error:"الخطة الحالية غير مطابقة للنسخة السينمائية المعتمدة."});
+   }
+   try{const plan=pilot?null:layeredInput(q.rows[0].production_plan);
+    if(Date.now()-lastMouthCuesSeen>=90000&&plan?.animation.shots.some(s=>s.dialogue.some(l=>l.mouthCues?.length)))throw Error("محرك الإخراج المتصل لا يدعم ضبط أشكال الفم بعد.");
    }catch(e){await c.query("ROLLBACK");return res.status(400).json({error:e.message});}
-   await c.query("UPDATE content_studio_drafts SET status='generating',updated_at=now(),updated_by=$2,production_plan=(production_plan-'_jobToken'-'_jobProgress'-'_rendererJobId'-'_cancelRequested'-'_productionError')||jsonb_build_object('_jobProgress','layered_queued') WHERE id=$1",[req.params.id,req.admin.email]);
+   await c.query("UPDATE content_studio_drafts SET status='generating',updated_at=now(),updated_by=$2,production_plan=(production_plan-'_jobToken'-'_jobProgress'-'_rendererJobId'-'_cancelRequested'-'_productionError'-'_cinemaManifest')||jsonb_build_object('_jobProgress','layered_queued')||jsonb_strip_nulls(jsonb_build_object('_cinemaManifest',$3::text)) WHERE id=$1",[req.params.id,req.admin.email,pilot?.manifest??null]);
    await auditChange(c,req.admin.email,"content_studio.layered_queued","content_studio_draft",req.params.id,{status:"reviewed"},{status:"generating"});
    await c.query("COMMIT");res.status(202).json({status:"generating",progress:"layered_queued"});
   }catch(e){await c.query("ROLLBACK");throw e;}finally{c.release();}
@@ -74,12 +83,22 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
   const supportsShotCache=req.body?.shotCache===true;
   if(supportsShotCache)lastCacheSeen=Date.now();
   if(req.body?.mouthCues===true)lastMouthCuesSeen=Date.now();
+  const configuredCinema=studioCinemaConfig();
+  const cinemaClaim=req.body?.cinemaManifest;
+  if(cinemaClaim!==undefined){
+   if(!validCinemaDigest(cinemaClaim)||configuredCinema?.manifest!==cinemaClaim)return res.status(409).end();
+   cinemaSeenAt=Date.now();lastCinemaManifest=cinemaClaim;
+  }
   const token=randomBytes(32).toString("hex");
-  const q=await pool.query(`WITH pending AS (SELECT id FROM content_studio_drafts WHERE status='generating' AND production_plan->>'_jobProgress'='layered_queued' AND ($3::boolean OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(production_plan->'animation'->'shots','[]'::jsonb)) AS shot(value), LATERAL jsonb_array_elements(COALESCE(shot.value->'dialogue','[]'::jsonb)) AS line(value) WHERE jsonb_array_length(COALESCE(line.value->'mouthCues','[]'::jsonb))>0)) AND updated_at>=now()-make_interval(mins => $2::integer) ORDER BY updated_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
-  UPDATE content_studio_drafts d SET updated_at=now(),production_plan=d.production_plan||jsonb_build_object('_jobProgress','layered_running','_jobToken',$1::text) FROM pending WHERE d.id=pending.id RETURNING d.id,d.production_plan,d.updated_by`,[digest(token),contentVideoTimeoutMinutes(),req.body?.mouthCues===true]);
+  const q=await pool.query(`WITH pending AS (SELECT id FROM content_studio_drafts WHERE status='generating' AND production_plan->>'_jobProgress'='layered_queued' AND (($4::text IS NULL AND production_plan->>'_cinemaManifest' IS NULL) OR ($4::text IS NOT NULL AND id=$5::uuid AND production_plan->>'_cinemaManifest'=$4::text)) AND ($4::text IS NOT NULL OR $3::boolean OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(production_plan->'animation'->'shots','[]'::jsonb)) AS shot(value), LATERAL jsonb_array_elements(COALESCE(shot.value->'dialogue','[]'::jsonb)) AS line(value) WHERE jsonb_array_length(COALESCE(line.value->'mouthCues','[]'::jsonb))>0)) AND updated_at>=now()-make_interval(mins => $2::integer) ORDER BY updated_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
+  UPDATE content_studio_drafts d SET updated_at=now(),production_plan=d.production_plan||jsonb_build_object('_jobProgress','layered_running','_jobToken',$1::text) FROM pending WHERE d.id=pending.id RETURNING d.id,d.production_plan,d.updated_by`,[digest(token),contentVideoTimeoutMinutes(),req.body?.mouthCues===true,cinemaClaim??null,configuredCinema?.id??null]);
   res.set("Cache-Control","no-store");if(!q.rowCount)return res.status(204).end();
-  const { _jobToken,_jobProgress,...plan}=q.rows[0].production_plan;
+  const { _jobToken,_jobProgress,_cinemaManifest,...plan}=q.rows[0].production_plan;
   const row=q.rows[0];
+  if(_cinemaManifest){
+   // The dedicated worker only needs the locked format and shot durations.
+   return res.json({id:row.id,jobToken:token,cinemaManifest:_cinemaManifest,plan:{campaign:{format:plan.campaign.format},scenes:plan.scenes.map(s=>({seconds:s.seconds}))}});
+  }
   const keepPreview=supportsShotCache&&plan._studioSaved===false&&typeof row.updated_by==="string"&&row.updated_by;
   const keys=keepPreview?previewVoiceKeys(plan.animation):null;
   const scope=keys&&Object.values(keys).every(Boolean)?digest(JSON.stringify([row.id,row.updated_by])):null;
@@ -97,7 +116,7 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
  app.post(api+"/voice",limit(),authenticate,route(async(req,res)=>{
   const {id,jobToken,lineId}=req.body||{};
   if(typeof id!=="string"||!uuid.test(id)||!key.test(jobToken||"")||typeof lineId!=="string")return res.status(400).end();
-  const q=await pool.query("SELECT production_plan FROM content_studio_drafts WHERE id=$1 AND status='generating' AND production_plan->>'_jobToken'=$2 AND production_plan->>'_jobProgress' IN ('layered_running','layered_voices','layered_rendering')",[id,digest(jobToken)]);
+  const q=await pool.query("SELECT production_plan FROM content_studio_drafts WHERE id=$1 AND status='generating' AND production_plan->>'_jobToken'=$2 AND production_plan->>'_cinemaManifest' IS NULL AND production_plan->>'_jobProgress' IN ('layered_running','layered_voices','layered_rendering')",[id,digest(jobToken)]);
   if(!q.rowCount)return res.status(409).end();
   const a=q.rows[0].production_plan.animation,line=a.shots.flatMap(s=>s.dialogue).find(l=>l.id===lineId),c=a.cast.find(c=>c.id===line?.speakerId);
   if(!line||!c)return res.status(404).end();

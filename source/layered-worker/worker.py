@@ -2,6 +2,7 @@
 import json, os, re, tempfile, threading, time, urllib.request, urllib.error, urllib.parse
 from pathlib import Path
 from render import render
+from cinema_conform import conform
 from preview_cache import PreviewCache
 from auto_mouth import executable as auto_mouth_executable
 KEY=re.compile(r"[a-f0-9]{64}")
@@ -22,10 +23,10 @@ class API:
             b=r.read(limit+1)
             if len(b)>limit:raise ValueError("Response too large")
             return r.status,b
-def process(api,job,cache=None):
+def process(api,job,cache=None,cinema=None):
     id,token=job["id"],job["jobToken"]
     if not UUID.fullmatch(id) or not KEY.fullmatch(token):raise ValueError("Invalid job")
-    status={"stage":"layered_running","mouthCues":True,"shotCache":True};stop=threading.Event();cancel=threading.Event()
+    status={"stage":"layered_running",**({} if cinema else {"mouthCues":True,"shotCache":True})};stop=threading.Event();cancel=threading.Event()
     common={"id":id,"jobToken":token};prefix="/api/integrations/layered-worker/"
     def heartbeat():
         last=time.monotonic()
@@ -47,8 +48,17 @@ def process(api,job,cache=None):
             scope=job.get("previewCacheScope")
             keys=job.get("previewVoiceKeys")
             valid=cache and isinstance(scope,str) and KEY.fullmatch(scope) and isinstance(keys,dict) and all(isinstance(v,str) and KEY.fullmatch(v) for v in keys.values())
-            output=render(job["plan"],voice,Path(tmp),cancel.is_set,lambda s:status.update(stage=s),
-                          cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None,auto_mouth=auto_mouth_executable())
+            manifest=job.get("cinemaManifest")
+            if cinema:
+                root,expected=cinema
+                if manifest!=expected:raise ValueError("worker received a mismatched cinema job")
+                status.update(stage="layered_rendering")
+                output=conform(root,manifest,job["plan"],Path(tmp),cancel.is_set)
+            elif manifest:
+                raise ValueError("ordinary worker cannot render cinema")
+            else:
+                output=render(job["plan"],voice,Path(tmp),cancel.is_set,lambda s:status.update(stage=s),
+                              cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None,auto_mouth=auto_mouth_executable())
             if not cancel.is_set():api.call(result,output.read_bytes(),token,"video/mp4")
         print("Layered job finished",flush=True)
     except Exception as e:
@@ -59,14 +69,24 @@ def process(api,job,cache=None):
     finally:stop.set();thread.join(timeout=45)
 def main():
     api=API(os.environ["ATSH_API_URL"],os.environ.pop("LAYERED_WORKER_TOKEN"))
+    cinema_root=os.environ.get("STUDIO_CINEMA_PACKAGE_ROOT")
+    cinema_manifest=os.environ.get("STUDIO_CINEMA_MANIFEST_SHA256")
+    if (cinema_root or cinema_manifest) and not (cinema_root and KEY.fullmatch(cinema_manifest or "")):
+        raise ValueError("cinema workers require a fixed root and manifest")
+    cinema=(cinema_root,cinema_manifest) if cinema_root else None
+    cap={"shotCache":True,"mouthCues":True}
+    if cinema:
+        cap={"cinemaManifest":cinema_manifest}
+        if not (Path(cinema_root) / cinema_manifest / "timeline.json").is_file():
+            raise ValueError("cinema package is not mounted")
     with tempfile.TemporaryDirectory(prefix="atsh-preview-cache-") as root:
         cache=PreviewCache(root)
         while True:
             try:
                 try:cache.prune()
                 except OSError:pass
-                status,b=api.call("/api/integrations/layered-worker/claim",{"shotCache":True,"mouthCues":True})
-                if status==200:process(api,json.loads(b),cache)
+                status,b=api.call("/api/integrations/layered-worker/claim",cap)
+                if status==200:process(api,json.loads(b),cache,cinema)
             except urllib.error.HTTPError as e:
                 print("HTTP",e.code,flush=True)
                 if e.code==401:raise

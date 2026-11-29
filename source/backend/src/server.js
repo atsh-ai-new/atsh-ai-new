@@ -22,6 +22,7 @@ import jwt from "jsonwebtoken";
 import pg from "pg";
 import { z } from "zod";
 import { readVisitorJourneys } from "./visitor-report.js";
+import {studioCinemaProtectedDraftId} from "./studio-cinema.js";
 import {characterAnimationSchema,refineCharacterPlan,LEGACY_SCENE_LIMIT,LAYERED_SCENE_LIMIT,characterDraftView,characterWorkflow,characterConfigured,registerCharacterRoutes} from "./character-studio.js";
 import {validateCommerceSelection} from "./commerce-selection.js";
 import {commerceConfig,runtimeRequest,commerceProjects,provisionCommerce} from "./commerce-admin.js";
@@ -1228,6 +1229,15 @@ function openAiResponseText(data){
   return text;
 }
 registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermission,requireRole,roles:contentStudioRoles,route});
+// The frozen pilot stays in a hidden Studio review, never in the platform publishing queue.
+app.use("/api/admin/content-studio/:id",(req,res,next)=>{
+ if(studioCinemaProtectedDraftId()!==req.params.id.toLowerCase())return next();
+ return requireAdmin(req,res,()=>{
+  if(req.admin.role!=="owner")return res.sendStatus(404);
+  if(["/keep","/platform-queue","/produce"].includes(req.path.replace(/\/+$/,"").toLowerCase()))return res.sendStatus(409);
+  next();
+ });
+});
 registerCharacterRoutes(app,{pool,requireAdmin,requirePermission,requireRole,roles:contentStudioRoles,route,rateLimit,updateSchema:contentStudioUpdateSchema,auditChange});
 app.post("/api/admin/content-studio/:id/platform-queue",requireAdmin,requirePermission("assistant"),requirePermission("content"),requireRole(...contentStudioRoles),route(async(req,res)=>{
  if(!contentStudioId(req))return res.status(404).end();
@@ -1345,7 +1355,7 @@ app.post("/api/integrations/content-studio/:id/result",express.raw({type:["video
  const failed=req.is("application/json")&&req.body?.status==="failed";
  const video=Buffer.isBuffer(req.body)?req.body:null;
  if(!failed&&(!video||video.length<12||video.length>25*1024*1024||video.subarray(4,8).toString()!=="ftyp"))return res.status(400).json({error:"Invalid MP4"});
- const q=await pool.query("UPDATE content_studio_drafts SET status=CASE WHEN production_plan->>'_cancelRequested'='true' THEN 'reviewed' ELSE $3::text END,video_data=CASE WHEN production_plan->>'_cancelRequested'='true' THEN NULL ELSE $4::bytea END,video_size=CASE WHEN production_plan->>'_cancelRequested'='true' THEN NULL ELSE $5::integer END,video_generated_at=CASE WHEN $3::text='video_ready' AND COALESCE(production_plan->>'_cancelRequested','false')<>'true' THEN now() ELSE NULL END,updated_at=now(),production_plan=(production_plan-'_jobToken'-'_jobProgress'-'_rendererJobId'-'_cancelRequested')||CASE WHEN production_plan->>'_cancelRequested'='true' THEN jsonb_build_object('_productionError','character_cancelled') WHEN $3::text='reviewed' THEN jsonb_build_object('_productionError','character_stage_failed') ELSE '{}'::jsonb END WHERE id=$1 AND status='generating' AND production_plan->>'_jobToken'=$2 RETURNING id",[req.params.id,digest,failed?"reviewed":"video_ready",failed?null:video,failed?null:video.length]);
+ const q=await pool.query("UPDATE content_studio_drafts SET status=CASE WHEN production_plan->>'_cancelRequested'='true' THEN 'reviewed' ELSE $3::text END,video_data=CASE WHEN production_plan->>'_cancelRequested'='true' THEN NULL ELSE $4::bytea END,video_size=CASE WHEN production_plan->>'_cancelRequested'='true' THEN NULL ELSE $5::integer END,video_generated_at=CASE WHEN $3::text='video_ready' AND COALESCE(production_plan->>'_cancelRequested','false')<>'true' THEN now() ELSE NULL END,updated_at=now(),production_plan=(production_plan-'_jobToken'-'_jobProgress'-'_rendererJobId'-'_cancelRequested'-'_cinemaManifest')||CASE WHEN production_plan->>'_cancelRequested'='true' THEN jsonb_build_object('_productionError','character_cancelled') WHEN $3::text='reviewed' THEN jsonb_build_object('_productionError','character_stage_failed') ELSE '{}'::jsonb END WHERE id=$1 AND status='generating' AND production_plan->>'_jobToken'=$2 RETURNING id",[req.params.id,digest,failed?"reviewed":"video_ready",failed?null:video,failed?null:video.length]);
  if(!q.rowCount)return res.status(409).json({error:"Job expired or already completed"});
  res.json({accepted:true});
 }));
