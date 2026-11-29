@@ -51,7 +51,9 @@ export function performancePolicyFor(a:Animation):PerformancePolicy{
  return a.performancePolicy||(a.shots.some(s=>s.dialogue.some(l=>l.performance&&l.performance!=="natural"))?{mode:"line"}:{mode:"none"});
 }
 
-export type Dialogue={id:string;speakerId:string;text:string;pronunciation:string;performance?:VoicePerformance;start:number};
+export const mouthShapes={closed:"قفلة الشفايف (ب / م)",round:"فم مدوّر (و / ضمة)",spread:"فم مفرود (ي / كسرة)"} as const;
+export type MouthCue={startMs:number;endMs:number;shape:keyof typeof mouthShapes};
+export type Dialogue={mouthCues?:MouthCue[];id:string;speakerId:string;text:string;pronunciation:string;performance?:VoicePerformance;start:number};
 export type AudioSnapshot={id:string;revision:number;audio:string};
 export type AssetEffectSource={kind:"hero";characterId:string;assetId:string}|{kind:"prop";assetId:string};
 export type SceneEffect=AudioSnapshot&{autoSource?:AssetEffectSource};
@@ -96,6 +98,9 @@ export function validateCartoon(p:CartoonPlan):string[]{
  if(p.title.trim().length<2)err.push("اكتب اسم الحملة.");
  if(a.cast.some(c=>!c.name.trim())||new Set(a.cast.map(c=>c.name.trim())).size!==a.cast.length)err.push("أسماء الشخصيات يجب أن تكون مختلفة.");
  for(let i=0;i<p.scenes.length;i++){const s=p.scenes[i],shot=a.shots[i];if(!shot){err.push("مشهد بلا حركة.");continue}const pre=new Set(shot.placements.map(q=>q.characterId)),pos=shot.placements.map(q=>slots[q.position]).sort((x,y)=>x-y);if(!pre.size||pos.some((v,k)=>k>0&&v-pos[k-1]<.15))err.push("المشهد "+(i+1)+": وزّع الشخصيات دون تداخل.");if(!shot.dialogue.length||shot.dialogue.some(l=>!pre.has(l.speakerId)||!l.text.trim()||/[A-Za-z]/.test(l.pronunciation||l.text)||l.start>=s.seconds-.1||l.start<0)||new Set(shot.dialogue.map(l=>l.start)).size!==shot.dialogue.length)err.push("المشهد "+(i+1)+": راجع المتكلم والنطق العربي والتوقيت.");}
+ for(const s of a.shots)for(const l of s.dialogue){
+  if(l.mouthCues?.some((c,i)=>!Number.isInteger(c.startMs)||!Number.isInteger(c.endMs)||c.startMs<0||c.endMs-c.startMs<40||c.endMs>Math.round((p.scenes[s.sceneIndex].seconds-l.start)*1000)||(i>0&&c.startMs<l.mouthCues![i-1].endMs)))err.push("راجع ترتيب وتوقيت أشكال الفم في المشهد "+(s.sceneIndex+1)+".");
+ }
  for(const s of a.shots)if(s.screenTexts?.some(t=>!t.text.trim()||t.start<0||t.end<=t.start||t.end>p.scenes[s.sceneIndex].seconds))err.push("راجع توقيت النص الظاهر على الشاشة.");
  const artSize=a.cast.reduce((n,c)=>n+(c.artwork?[c.artwork,...(c.artwork.outfits||[])].reduce((m,a)=>m+("walkCycles" in a?Object.values(a.walkCycles as WalkCycles||{}).flatMap(x=>Object.values(x||{})).reduce((n,v)=>n+v.length,0):0)+a.images.reduce((k,i)=>k+i.image.length,0)+(a.rig||[]).reduce((k,i)=>k+i.image.length,0),0):0),0)+a.shots.reduce((n,s)=>n+(s.artwork?.image.length||0)+(s.props?.reduce((m,p)=>m+p.image.length+(p.stateImage?.length||0),0)||0),0);if(artSize+(a.musicTrack?.audio.length||0)+a.shots.reduce((n,s)=>n+(s.effect?.audio.length||0),0)>3400000)err.push("حجم صور المشروع أكبر من الحد المسموح.");
  for(const s of a.shots)for(const x of s.placements){if(s.artwork?.mode==="full"||!x.action||x.action==="stand")continue;const art0=a.cast.find(c=>c.id===x.characterId)?.artwork;const art=x.outfitId?art0?.outfits?.find(o=>o.id===x.outfitId):art0; if(x.walkDirection){if(x.action!=="walk"||x.outfitId||x.gesture!=="idle"||a.renderer!=="layers-v1"||s.dialogue.some(l=>l.speakerId===x.characterId)||!completeWalk(art0?.walkCycles?.[x.walkDirection]))err.push("راجع مراحل المشي والملابس الأصلية والكلام في نفس المشهد.");continue;}if(a.renderer==="layers-v1"&&art?.rig&&["walk","sit","stairs-up","stairs-down"].includes(x.action))continue;const poses=new Set(art?.images.map(i=>i.pose)||[]);if(x.action==="walk"||x.action.startsWith("stairs")){if(!poses.has("walk-a")||!poses.has("walk-b"))err.push("المشي والسلالم يتطلبان صورتين لخطوتين مختلفتين.");}else if(!poses.has(x.action as ArtPose))err.push("صورة الوضعية المطلوبة غير موجودة.");}

@@ -57,9 +57,33 @@ def at(track,index,intensity=1):
     u=f/STEP
     return min(1.,max(0.,(track[j]*(1-u)+(track[j+1] if j+1<len(track) else 0.)*u)*intensity))
 
-def mouth_overlay(im,opening):
+def mouth_shape_at(lines,speaker,t,automatic=None,opening=0,frame_seconds=0):
+    """Authored overrides on the audio-relative clock, never on the subtitle clock."""
+    sample=round(t*16000)
+    for line,start,end,_ in lines:
+        if line["speakerId"]!=speaker or not start<=sample<end:continue
+        local=(sample-start)//16
+        manual=next((cue["shape"] for cue in line.get("mouthCues",())
+                     if cue["startMs"]<=local<cue["endMs"]),None)
+        if manual:return manual
+        cues=(automatic or {}).get(line["id"],())
+        proposed=next((cue["shape"] for cue in cues if cue["startMs"]<=local<cue["endMs"]),None)
+        # A closure wholly between two frame samples would disappear. Give it
+        # this one frame only; do not extend it into either adjacent frame.
+        if frame_seconds>0 and opening<.80 and proposed!="closed":
+            frame_end=min(end,sample+round(frame_seconds*16000))
+            if any(cue["shape"]=="closed" and
+                   sample<start+16*cue["startMs"]<start+16*cue["endMs"]<=frame_end
+                   for cue in cues):
+                proposed="closed"
+        # Non-dialect-specific models can mistake sustained vowels for lip
+        # closures. Keep the original aperture on very open/voiced frames.
+        return None if proposed=="closed" and opening>=.80 else proposed
+    return None
+
+def mouth_overlay(im,opening,shape=None):
     """Morph only a registered mouth overlay. Do not move eyes/head or blend two poses."""
-    if opening<.065:return None
+    if shape=="closed" or opening<.065:return None
     box=im.getbbox()
     if not box:return None
     x0,y0,x1,y1=box;w=x1-x0;h=y1-y0
@@ -76,7 +100,33 @@ def mouth_overlay(im,opening):
     if not 0<new[1]<new[2]<h:return im if opening>=.15 else None
     mesh=[((0,a,w,b),(0,old[i],0,old[i+1],w,old[i+1],w,old[i])) for i,(a,b) in enumerate(zip(new,new[1:]))]
     selected=patch.transform(patch.size,Image.Transform.MESH,mesh,resample=Image.Resampling.BICUBIC)
+    # Change the inner lip width without moving the surrounding artwork or the
+    # crop edges. Authored rounded/spread cues edit only the registered mouth.
+    if shape in ("round","spread") and w>=10:
+        src=(0,w*.23,w*.77,w)
+        k=.65 if shape=="round" else 1.20
+        dst=(0,round(w*.5+(src[1]-w*.5)*k),round(w*.5+(src[2]-w*.5)*k),w)
+        mesh=[((a,0,b,h),(src[i],0,src[i],h,src[i+1],h,src[i+1],0))
+              for i,(a,b) in enumerate(zip(dst,dst[1:]))]
+        selected=selected.transform(selected.size,Image.Transform.MESH,mesh,resample=Image.Resampling.BICUBIC)
     if opening<.17:
         factor=_smooth((opening-.065)/.105)
         selected.putalpha(selected.getchannel("A").point(lambda p:round(p*factor)))
     layer=Image.new("RGBA",im.size);layer.paste(selected,(x0,y0));return layer
+
+def phrase_span(track,start,end):
+    """Actual audible bounds of one unmixed line, in scene seconds."""
+    active=[i for i,value in enumerate(track) if value>=.065]
+    if not active:return None
+    return (start+active[0]*STEP)/16000,min(end,start+(active[-1]+1)*STEP)/16000
+
+def phrase_weight(spans,t):
+    """Ease conversational gestures into speech and settle after it.
+
+    Missing spans mean no dialogue was assigned, so an explicit silent
+    explain gesture keeps its original behavior. An assigned but silent
+    line has an empty list and never gesticulates.
+    """
+    if spans is None:return 1.
+    return max((min(_smooth((t-left+.16)/.24),
+                    _smooth((right+.22-t)/.27)) for left,right in spans),default=0.)
