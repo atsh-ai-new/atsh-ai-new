@@ -2,7 +2,7 @@ import base64, io, json, subprocess, tempfile, unittest
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageOps
 from unittest.mock import patch
-from godot_depth_motion import old_positions, peak_step, slow_envelope
+from godot_depth_motion import classify_depth, old_positions, peak_step, slow_envelope
 from godot_joint_motion import GodotAssist, digest_atlas
 from render import img, render
 from test_godot_joint_motion import GODOT, speech
@@ -73,6 +73,15 @@ class DepthMotionTest(unittest.TestCase):
             self.assertIsNone(sample(tape(d,"front",face=(.49,.50)),t).part)
             self.assertIsNone(sample(tape(d,"conflict",face=(.55,.49)),t).part)
             self.assertIsNone(sample(tape(d,"mismatch"),t,left=(img(BODY),*LP)).part)
+    def test_pose_independent_of_downsampled_compositor_width(self):
+        face=img(HEAD).resize((640,1120))
+        projected=Image.new("RGBA",(92,224))
+        near={"part":"right-arm","art":projected,"shoulder":(20,52),"length":31,"band":20}
+        far={"part":"left-arm","art":projected,"shoulder":(56,52),"length":37,"band":8}
+        self.assertEqual(classify_depth(face,(.489*640,.559*640),far,near,"right-arm"),
+                         ("right","right-arm","left-arm"))
+        self.assertIsNone(classify_depth(face,(.489*640,.559*640),far|{"shoulder":(22,52)},near,"none"))
+
     def test_motion_is_foreshortened_slower_and_preserves_rest(self):
         with tempfile.TemporaryDirectory() as d:
             d=Path(d); t=timeline()

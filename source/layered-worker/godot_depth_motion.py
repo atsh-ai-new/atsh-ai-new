@@ -38,7 +38,8 @@ def classify_depth(head, face, left, right, held):
         return None
     shift=(nose-mid)/max(1,bbox[2]-bbox[0])
     if abs(shift)<.095 or abs(shift)>.38: return None
-    if abs(left["shoulder"][0]-right["shoulder"][0]) < head.width*.09: return None
+    # Shoulder anchors are in projected rig pixels; the face evidence is in source pixels.
+    if abs(left["shoulder"][0]-right["shoulder"][0]) < left["art"].width*.09: return None
     image_left,image_right=sorted((left,right),key=lambda a:a["shoulder"][0])
     near,far=(image_left,image_right) if shift>0 else (image_right,image_left)
     if far["band"]<3 or near["band"] < max(4,far["band"]*1.18):return None
