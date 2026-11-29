@@ -5,6 +5,7 @@ from render import render
 from cinema_conform import conform
 from preview_cache import PreviewCache
 from auto_mouth import executable as auto_mouth_executable
+from godot_joint_motion import configured as godot_configured
 KEY=re.compile(r"[a-f0-9]{64}")
 UUID=re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",re.I)
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -23,7 +24,7 @@ class API:
             b=r.read(limit+1)
             if len(b)>limit:raise ValueError("Response too large")
             return r.status,b
-def process(api,job,cache=None,cinema=None):
+def process(api,job,cache=None,cinema=None,godot_motion=None):
     id,token=job["id"],job["jobToken"]
     if not UUID.fullmatch(id) or not KEY.fullmatch(token):raise ValueError("Invalid job")
     status={"stage":"layered_running",**({} if cinema else {"mouthCues":True,"shotCache":True})};stop=threading.Event();cancel=threading.Event()
@@ -58,7 +59,7 @@ def process(api,job,cache=None,cinema=None):
                 raise ValueError("ordinary worker cannot render cinema")
             else:
                 output=render(job["plan"],voice,Path(tmp),cancel.is_set,lambda s:status.update(stage=s),
-                              cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None,auto_mouth=auto_mouth_executable())
+                              cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None,auto_mouth=auto_mouth_executable(),godot_motion=godot_motion)
             if not cancel.is_set():api.call(result,output.read_bytes(),token,"video/mp4")
         print("Layered job finished",flush=True)
     except Exception as e:
@@ -74,6 +75,7 @@ def main():
     if (cinema_root or cinema_manifest) and not (cinema_root and KEY.fullmatch(cinema_manifest or "")):
         raise ValueError("cinema workers require a fixed root and manifest")
     cinema=(cinema_root,cinema_manifest) if cinema_root else None
+    godot_motion=None if cinema else godot_configured()
     cap={"shotCache":True,"mouthCues":True}
     if cinema:
         cap={"cinemaManifest":cinema_manifest}
@@ -86,7 +88,7 @@ def main():
                 try:cache.prune()
                 except OSError:pass
                 status,b=api.call("/api/integrations/layered-worker/claim",cap)
-                if status==200:process(api,json.loads(b),cache,cinema)
+                if status==200:process(api,json.loads(b),cache,cinema,godot_motion)
             except urllib.error.HTTPError as e:
                 print("HTTP",e.code,flush=True)
                 if e.code==401:raise
