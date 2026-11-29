@@ -28,7 +28,15 @@ test("owner journey displays assistant milestones before generic result formatti
  await page.route("**/api/visitor/monthly-count",route=>route.fulfill({json:{daily:8,monthly:23}}));
  await page.goto("/admin");
  const nav=page.getByRole("navigation",{name:"أقسام لوحة الإدارة"});
- await nav.getByRole("button",{name:"تحليل الزوار",exact:true}).click();
+ const overviewGroup=nav.locator('button[aria-controls="admin-nav-overview"]');
+ await expect(overviewGroup).toHaveText(/نظرة عامة/);
+ await expect(overviewGroup).toHaveAttribute("aria-expanded","true");
+ const overviewLinks=nav.locator("#admin-nav-overview");
+ const analytics=overviewLinks.getByRole("button",{name:"تحليل الزوار",exact:true});
+ await expect(nav.getByRole("button",{name:"تحليل الزوار",exact:true})).toHaveCount(1);
+ await analytics.click();
+ await expect(analytics).toHaveAttribute("aria-current","page");
+ await expect(overviewGroup).toHaveAttribute("aria-expanded","true");
  await expect(page.locator(".admin-stat").filter({hasText:"زوار اليوم"}).locator("strong")).toHaveText("8");
  await page.getByRole("button",{name:/زائر 949bd974/}).click();
  const section=page.getByRole("heading",{name:"رحلة الزائر 949bd974"}).locator("..");
