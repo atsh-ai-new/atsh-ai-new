@@ -33,3 +33,23 @@ used. Pin: godotengine/godot-demo-projects `281a99f02178db944bcddef39aa694e3bfbe
 `2d/skeleton/README.md`, demo project config, and MIT root license. Official
 Bone2D/Skeleton2D docs describe the native hierarchical transform model:
 https://docs.godotengine.org/en/stable/classes/class_bone2d.html
+
+## Private release pilot
+
+The opt-in pilot is separate from the ordinary queue. On the API, set
+STUDIO_GODOT_PILOT_TITLE to the exact freshly approved hidden review's title.
+Only the owner can enqueue the reserved title, only within 30 minutes of first
+creation, and only without a target project. No client payload can opt in.
+The account and rendered test recipe should be documented privately, not in Git.
+
+Set STUDIO_GODOT_PILOT_ONLY=true on the dedicated worker along with the pinned
+runtime and calibrated atlas. It claims only internal Godot review jobs,
+disables shot-cache acceptance, and fails closed if the exact arm is
+unregistered, a native solve times out, or no native forearm motion is rendered.
+The "Native Godot pilot composited and accepted" log is emitted only after the
+backend accepts the fresh MP4.
+
+Keep the normal worker unchanged during the pilot. Do not point an extra
+Godot-enabled worker at the ordinary queue. Confirm capacity, one private
+preview through the Studio UI, actual native log, visual seam/feet, and original
+audio and mouth timing before rolling one approved atlas into ordinary operation.

@@ -24,10 +24,10 @@ class API:
             b=r.read(limit+1)
             if len(b)>limit:raise ValueError("Response too large")
             return r.status,b
-def process(api,job,cache=None,cinema=None,godot_motion=None):
+def process(api,job,cache=None,cinema=None,godot_motion=None,godot_pilot=False):
     id,token=job["id"],job["jobToken"]
     if not UUID.fullmatch(id) or not KEY.fullmatch(token):raise ValueError("Invalid job")
-    status={"stage":"layered_running",**({} if cinema else {"mouthCues":True,"shotCache":True})};stop=threading.Event();cancel=threading.Event()
+    status={"stage":"layered_running",**({} if cinema else {"mouthCues":True,"shotCache":not godot_pilot})};stop=threading.Event();cancel=threading.Event()
     common={"id":id,"jobToken":token};prefix="/api/integrations/layered-worker/"
     def heartbeat():
         last=time.monotonic()
@@ -45,6 +45,8 @@ def process(api,job,cache=None,cinema=None,godot_motion=None):
         _,b=api.call(prefix+"voice",{**common,"lineId":line},limit=4*1024*1024,timeout=195)
         return b
     try:
+        if (job.get("godotPilot") is True) != godot_pilot:
+            raise ValueError("unexpected Godot pilot routing")
         with tempfile.TemporaryDirectory(prefix="atsh-layered-") as tmp:
             scope=job.get("previewCacheScope")
             keys=job.get("previewVoiceKeys")
@@ -59,8 +61,10 @@ def process(api,job,cache=None,cinema=None,godot_motion=None):
                 raise ValueError("ordinary worker cannot render cinema")
             else:
                 output=render(job["plan"],voice,Path(tmp),cancel.is_set,lambda s:status.update(stage=s),
-                              cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None,auto_mouth=auto_mouth_executable(),godot_motion=godot_motion)
-            if not cancel.is_set():api.call(result,output.read_bytes(),token,"video/mp4")
+                              cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None,auto_mouth=auto_mouth_executable(),godot_motion=godot_motion,require_godot=godot_pilot)
+            if not cancel.is_set():
+                api.call(result,output.read_bytes(),token,"video/mp4")
+                if godot_pilot:print("Native Godot pilot composited and accepted",flush=True)
         print("Layered job finished",flush=True)
     except Exception as e:
         print("Layered job failed:",type(e).__name__,flush=True)
@@ -76,7 +80,11 @@ def main():
         raise ValueError("cinema workers require a fixed root and manifest")
     cinema=(cinema_root,cinema_manifest) if cinema_root else None
     godot_motion=None if cinema else godot_configured()
+    godot_pilot=os.environ.get("STUDIO_GODOT_PILOT_ONLY")=="true"
+    if godot_pilot and (cinema or godot_motion is None):
+        raise ValueError("Godot pilot requires a pinned runtime and no cinema claim")
     cap={"shotCache":True,"mouthCues":True}
+    if godot_pilot:cap={"godotPilot":True,"mouthCues":True,"shotCache":False}
     if cinema:
         cap={"cinemaManifest":cinema_manifest}
         if not (Path(cinema_root) / cinema_manifest / "timeline.json").is_file():
@@ -88,7 +96,7 @@ def main():
                 try:cache.prune()
                 except OSError:pass
                 status,b=api.call("/api/integrations/layered-worker/claim",cap)
-                if status==200:process(api,json.loads(b),cache,cinema,godot_motion)
+                if status==200:process(api,json.loads(b),cache,cinema,godot_motion,godot_pilot)
             except urllib.error.HTTPError as e:
                 print("HTTP",e.code,flush=True)
                 if e.code==401:raise

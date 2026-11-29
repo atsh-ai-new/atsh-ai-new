@@ -394,7 +394,12 @@ def camera_focus(size,actors,dialogue):
     return (SLOTS[p["position"]]+rw*((l+r)/(2*art.width)-.5)/w,
             .87-rh/h*(1-(t+.26*(b-t))/art.height)+.08)
 
-def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache=None,scope=None,voice_keys=None,auto_mouth=None,godot_motion=None):
+def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache=None,scope=None,voice_keys=None,auto_mouth=None,godot_motion=None,require_godot=False):
+    if require_godot:
+        if godot_motion is None:raise RuntimeError("Godot pilot worker is not configured")
+        # An acceptance result must be a fresh native render, not an old shot cache hit.
+        cache=None
+    native_used=False
     a=plan["animation"]; size=(resolution,round(resolution*16/9)) if plan["campaign"]["format"]=="9:16" else (round(resolution*16/9),resolution)
     if any(k%2 for k in size):raise ValueError("Invalid resolution")
     def cached_voice(line_id):
@@ -473,7 +478,9 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                     dims=actor_dimensions(size,pics["stand"],len(actors),medium)
                     poses=[delivery_pose(performance_beats[cid],f/FPS) for f in range(scene["seconds"]*FPS)]
                     arm=godot_motion.prepare(rig.get("right-arm"),rig.get("head"),dims,poses,folder,cancelled)
-                    if arm:joint_arms[cid]=arm
+                    if arm:
+                        joint_arms[cid]=arm
+                        native_used=native_used or any(abs(pose.forearm-pose.shoulder)>.05 for pose in arm.poses)
                 except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
                     analysis_failed=True
         props=[(p,img(p["image"]),img(p["stateImage"]) if p.get("stateImage") else None) for p in shot.get("props",[])]
@@ -536,6 +543,8 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
             cache.save(scope,"video",key,out)
             cache.save(scope,"pcm",key,audio)
         files.append(out);audio_files.append(audio)
+    if require_godot and not native_used:
+        raise RuntimeError("Godot pilot did not composite native forearm motion")
     listing=folder/"concat.txt";listing.write_text("\n".join("file '"+p.name+"'" for p in files))
     # Encode AAC once. Per-scene AAC introduces a 1024-sample encoder delay each
     # time; concatenating those MP4s can shift video and add a tick per cut.

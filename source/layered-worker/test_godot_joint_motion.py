@@ -110,6 +110,19 @@ class NativeJointMotion(unittest.TestCase):
             self.assertIsNotNone(api.video)
             self.assertEqual(api.video[4:8],b"ftyp")
 
+    def test_pilot_cannot_publish_legacy_fallback(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); a=self.build(root)
+            match=root/"native";match.mkdir()
+            ok=render(plan(),lambda _:speech(),match,lambda:False,resolution=180,godot_motion=a,require_godot=True)
+            self.assertTrue(ok.is_file())
+            mismatch=root/"unregistered";mismatch.mkdir()
+            with self.assertRaisesRegex(RuntimeError,"did not composite"):
+                render(plan(False),lambda _:speech(),mismatch,lambda:False,resolution=180,godot_motion=a,require_godot=True)
+            no_native=root/"missing";no_native.mkdir()
+            with self.assertRaisesRegex(RuntimeError,"not configured"):
+                render(plan(),lambda _:speech(),no_native,lambda:False,resolution=180,require_godot=True)
+
     def test_configured_engine_enforces_pinned_installed_runtime(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);reg=root/"reg";reg.write_text("{}")

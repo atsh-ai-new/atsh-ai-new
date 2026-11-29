@@ -70,7 +70,7 @@ export function characterWorkflow(plan){
   return {url,token:process.env.N8N_AD_APPROVED_PLAN_TOKEN};
 }
 export function characterDraftView(row){
-  const { _jobToken,_rendererJobId,_jobProgress,_productionError,_cancelRequested,_studioSaved,_studioTarget,_cinemaManifest,...plan}=row.production_plan||{};
+  const { _jobToken,_rendererJobId,_jobProgress,_productionError,_cancelRequested,_studioSaved,_studioTarget,_cinemaManifest,_godotPilot,...plan}=row.production_plan||{};
   return {...row,production_plan:plan,has_video:Boolean(row.video_size),studioSaved:_studioSaved!==false,studioTargetId:_studioTarget?.id||null,progress:_jobProgress||null,productionError:_productionError||null,cancelRequested:Boolean(_cancelRequested)};
 }
 export function registerCharacterRoutes(app,{pool,requireAdmin,requirePermission,requireRole,roles,route,rateLimit,updateSchema,auditChange}){
