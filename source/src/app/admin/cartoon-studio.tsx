@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {voiceStatus,voiceStatusText,type VoiceAvailability} from "./studio-voice-status";
 import VoiceIdentity,{voiceNames} from "./studio-voices";
 import {cinematicSets,cinematicSetChoices,cinematicSetForSnapshot,type CinematicSet} from "./studio-starter";
 import {hydrateSuggestion,suggestionCandidates,type SuggestionAsset} from "./studio-suggestion";
@@ -152,10 +153,16 @@ export default function CartoonStudio(){
  const [supportsPolicy,setSupportsPolicy]=useState(false);
  const hasPerformance=enginePerformance.includes("natural");
  const styleChoices=Object.fromEntries(Object.entries(performanceNames).filter(([k])=>enginePerformance.includes(k))) as Record<VoicePerformance,string>;
- const [liveVoiceIds,setLiveVoiceIds]=useState<string[]|null>(null);
- useEffect(()=>{let alive=true;void req<{performanceModes?:string[];performancePolicies?:boolean;voices?:{id:string;available:boolean}[]}>("/voices").then(x=>{
-  if(alive){setEnginePerformance(x.performanceModes||[]);setSupportsPolicy(x.performancePolicies===true);setLiveVoiceIds((x.voices||[]).filter(v=>v.available).map(v=>v.id));}
- }).catch(()=>{});return()=>{alive=false};},[]);
+ const [voiceRoster,setVoiceRoster]=useState<VoiceAvailability[]|null>(null);
+ const [voiceCheck,setVoiceCheck]=useState(0);
+ useEffect(()=>{let alive=true;let serial=0;
+  const check=()=>{const request=++serial;void req<{performanceModes?:string[];performancePolicies?:boolean;voices?:VoiceAvailability[]}>("/voices").then(x=>{
+   if(!alive||request!==serial)return;
+   setEnginePerformance(x.performanceModes||[]);setSupportsPolicy(x.performancePolicies===true);
+   setVoiceRoster(Array.isArray(x.voices)?x.voices:null);
+  }).catch(()=>{if(alive&&request===serial)setVoiceRoster(null);});};
+  check();const timer=setInterval(check,30000);return()=>{alive=false;clearInterval(timer);};
+ },[voiceCheck]);
  const quickVoice=quickAsset?.payload.voice||{pitch:0,speed:1,intonation:1};
  const [layered,setLayered]=useState({configured:false,online:false});
  useEffect(()=>{let alive=true;const check=()=>req<{configured:boolean;online:boolean}>("/layered/status").then(v=>{if(alive)setLayered(v)}).catch(()=>{});void check();const timer=setInterval(()=>void check(),15000);return()=>{alive=false;clearInterval(timer)}},[]);
@@ -258,7 +265,7 @@ export default function CartoonStudio(){
    return {...c,name,voice:{...c.voice,...a.payload.voice},artwork:libraryArtSnapshot({id:a.id,revision:a.revision,images:a.payload.images,rig:a.payload.rig,walkCycles:a.payload.walkCycles,outfits:renderableOutfits(a.payload.outfits)})};
   }):undefined;
   if(selected&&p.animation.cast.length!==selected.length)throw Error("النموذج ما التزمش بعدد الشخصيات اللي اخترته. جرّب المقترح المجاني.");
-  const proposal=hydrateSuggestion(p,brief,assets,liveVoiceIds||[],enginePerformance,template,selected);
+  const proposal=hydrateSuggestion(p,brief,assets,enginePerformance,template,selected);
   if(ideaTitle)proposal.title=ideaTitle;
   if(plan){proposal.title=plan.title;proposal.campaign={...proposal.campaign,format:plan.campaign.format,objective:plan.campaign.objective||proposal.campaign.objective};}
   setSuggestion({plan:proposal,names:Object.fromEntries(assets.map(a=>[a.id,a.name])),template,libraryIssue});
@@ -320,7 +327,7 @@ export default function CartoonStudio(){
  });
  const policy=plan?performancePolicyFor(plan.animation):{mode:"none" as const};
  const errors=plan?[...validateCartoon(plan),...plan.scenes.flatMap((s,i)=>s.visual.trim()?[]:["المشهد "+(i+1)+": اكتب توجيه المشهد، أو استخدم «لقطة ثابتة»."])]:[];
- const productionErrors=plan?plan.animation.shots.flatMap((shot,i)=>{
+ const productionErrors=plan?[...plan.animation.cast.flatMap(c=>c.voice.voiceId&&voiceStatus(voiceRoster,c.voice.voiceId)==="unavailable"&&plan.animation.shots.some(shot=>shot.dialogue.some(line=>line.speakerId===c.id))?["صوت "+c.name+" المحدد غير متاح حاليًا. راجعه أو اختار صوتًا تاني بنفسك."]:[]),...plan.animation.shots.flatMap((shot,i)=>{
   if(shot.artwork?.mode==="full")return [];
   return shot.placements.flatMap(placement=>{
    const c=plan.animation.cast.find(x=>x.id===placement.characterId);
@@ -330,7 +337,7 @@ export default function CartoonStudio(){
     return ["المشهد "+(i+1)+": أضف وضعية الفم المفتوح أو طبقات التحريك لـ"+c?.name+"."];
    return [];
   });
- }):[];
+ })]:[];
 
  async function save(status:"draft"|"reviewed",temporary=false){
   if(!plan)return;
@@ -451,7 +458,8 @@ export default function CartoonStudio(){
   <h3>معاينة الخطة المقترحة</h3>
   <p><strong>{suggestion.plan.title}</strong> · {suggestion.plan.campaign.totalDurationSeconds} ثانية</p>
   <p>{suggestion.plan.concept}</p>
-  <p>الأبطال: {suggestion.plan.animation.cast.map(c=>c.name+(c.artwork?"":" (يحتاج اختيار من المكتبة)")+" — "+voiceNames[c.voice.voiceId||"local-msa"]).join("، ")}</p>
+  <p>الأبطال: {suggestion.plan.animation.cast.map(c=>c.name+(c.artwork?"":" (يحتاج اختيار من المكتبة)")+" — "+voiceNames[c.voice.voiceId||"local-msa"]+" ("+voiceStatusText[voiceStatus(voiceRoster,c.voice.voiceId||"local-msa")]+")").join("، ")}</p>
+  <button type="button" className="button button-outline" disabled={locked} onClick={()=>setVoiceCheck(n=>n+1)}>تحقق من الأصوات مرة تانية</button>
   {suggestion.libraryIssue&&<small>مش كل عناصر المكتبة اتحمّلت. راجع العناصر قبل الإنتاج.</small>}
   <div className="cartoon-grid">{suggestion.plan.scenes.map((sc,i)=>{
    const sh=suggestion.plan.animation.shots.find(x=>x.sceneIndex===i),camera=sceneCamera(sc.camera);
@@ -527,14 +535,14 @@ export default function CartoonStudio(){
  {plan&&step>0&&!libraryOpen&&<><section className="cartoon-project-summary"><strong>{plan.title}</strong><span>{plan.animation.cast.length} شخصيات</span><span>{plan.scenes.length} مشاهد</span><span>{plan.scenes.reduce((n,s)=>n+s.seconds,0)} ثانية</span>{dirty&&<small>تعديلات لم تُحفظ</small>}</section>
  {step===1&&<section className="admin-content-card cartoon-panel"><h3>شخصيات الإعلان</h3><p>اختار البطل من المكتبة، وبعدها اختار صوته واسمعه من غير رفع أي ملف. صور البطل والمؤثرات إعدادات منفصلة.</p><details className="cartoon-advanced" open>
  <summary>الأصوات القاهرية الستة</summary>
- <p>{liveVoiceIds===null?"حالة الاتصال بالأصوات لم تتأكد بعد.":cairoStudioVoices.filter(([id])=>liveVoiceIds.includes(id)).length+" من 6 متاحين للتوليد. الصوت اللي قيد التجهيز مش هيتشغّل بدل صوت تاني."}</p>
+ <p>{voiceRoster===null?"حالة الاتصال بالأصوات لم تتأكد بعد.":cairoStudioVoices.filter(([id])=>voiceStatus(voiceRoster,id)==="available").length+" من 6 متاحين للتوليد. الصوت اللي قيد التجهيز مش هيتشغّل بدل صوت تاني."}</p>
  <div className="cartoon-actions">{cairoStudioVoices.map(([id,label])=><span key={id} style={{border:"1px solid #ccd7df",borderRadius:8,padding:"4px 8px"}}>
- {label} · {liveVoiceIds===null?"غير متحقق":liveVoiceIds.includes(id)?"متاح":"قيد التجهيز"}
+ {label} · {voiceStatusText[voiceStatus(voiceRoster,id)]}
  </span>)}</div>
  </details><fieldset disabled={locked} className="cartoon-cast">{plan.animation.cast.map(c=><article className="cartoon-character" key={c.id}><header>{c.artwork?<img alt={"صورة "+c.name} src={assetUrl(c.artwork.images.find(i=>i.pose==="stand")?.image||c.artwork.images[0].image)} style={{width:56,height:56,objectFit:"contain",borderRadius:8}}/>:plan.animation.renderer==="layers-v1"?<span style={{width:56,height:56,display:"grid",placeItems:"center",border:"1px dashed #98a5b1",borderRadius:8,fontSize:12}}>صورة</span>:<div className="cartoon-avatar" style={{background:c.shirt}}><div style={{background:c.skin,borderTopColor:c.hairColor}}>{c.glasses?"◉–◉":"•  •"}</div></div>}<label className="admin-field">الاسم<input maxLength={30} value={c.name} onChange={e=>changeCharacter(c.id,{name:e.target.value})}/></label><button type="button" className="button button-outline" disabled={plan.animation.cast.length===1} onClick={()=>removeCast(c.id)}>حذف</button></header><AssetPicker kind="hero" label="اختر بطلًا دائمًا" disabled={locked} onPick={a=>changeCharacter(c.id,{name:a.name.slice(0,30),artwork:libraryArtSnapshot({id:a.id,revision:a.revision,images:a.payload.images,rig:a.payload.rig,walkCycles:a.payload.walkCycles,outfits:renderableOutfits(a.payload.outfits)}),voice:{engine:"tiny-ar-msa",...(a.payload.voice||c.voice)}},defaultAssetEffect({...a,category:a.payload.category||a.category}))}/><section className="cartoon-placement" aria-label={"صوت "+c.name}>
  <strong>اختيار صوت البطل وسماعه</strong>
  <p>ده صوت مولّد من النص. مش محتاج تختار ملف من جهازك.</p>
-<VoiceIdentity voice={{voiceId:c.voice.voiceId,pitch:c.voice.pitch,speed:c.voice.speed,intonation:c.voice.intonation}} onChange={voiceId=>changeCharacter(c.id,{voice:{...c.voice,voiceId}})}/>
+<VoiceIdentity roster={voiceRoster} onRefresh={()=>setVoiceCheck(n=>n+1)} voice={{voiceId:c.voice.voiceId,pitch:c.voice.pitch,speed:c.voice.speed,intonation:c.voice.intonation}} onChange={voiceId=>changeCharacter(c.id,{voice:{...c.voice,voiceId}})}/>
  <details><summary>طبقة الصوت والسرعة والتنغيم</summary>{(!c.voice.voiceId||c.voice.voiceId==="local-msa")&&<Range label="طبقة الصوت" value={c.voice.pitch} min={-3} max={3} step={.5} onChange={n=>changeCharacter(c.id,{voice:{...c.voice,pitch:n}})}/>}<Range label="السرعة" value={c.voice.speed} min={.8} max={1.2} step={.05} onChange={n=>changeCharacter(c.id,{voice:{...c.voice,speed:n}})}/>{(!c.voice.voiceId||c.voice.voiceId==="local-msa")&&<Range label="التنغيم" value={c.voice.intonation} min={.8} max={1.2} step={.05} onChange={n=>changeCharacter(c.id,{voice:{...c.voice,intonation:n}})}/>}</details>
  </section>
  <details className="cartoon-advanced"><summary>صور البطل والوضعيات · اختياري للمشروع</summary>
