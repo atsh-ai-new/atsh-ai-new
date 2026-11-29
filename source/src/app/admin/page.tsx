@@ -129,6 +129,29 @@ export default function AdminPage() {
   const [packageDraft, setPackageDraft] = useState<PackageDraft>({ name: "", tagline: "", description: "", price: "", features: "", copyFromPackageId: "", isFeatured: false, isCustomQuote: false, isPublished: false });
   const [optionDraft, setOptionDraft] = useState<OptionDraft>({ categoryCode:"foundation",sortOrder:10,packageId: "", code: "", name: "", description: "", price: "", pricingType: "fixed", unitLabel: "", isRequired: false, isActive: true, visibility: "both" as const });
 
+  const mobileMenu = useRef<HTMLDialogElement>(null);
+  const mobileMenuToggle = useRef<HTMLButtonElement>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileGroup, setMobileGroup] = useState<View | null>(null);
+  useEffect(() => {
+    const viewport = window.matchMedia("(max-width: 640px)");
+    const sync = () => { if (!viewport.matches) mobileMenu.current?.close(); };
+    viewport.addEventListener("change", sync);
+    return () => viewport.removeEventListener("change", sync);
+  }, []);
+  const openMobileMenu = () => {
+    const dialog = mobileMenu.current;
+    if (!dialog || dialog.open || !window.matchMedia("(max-width: 640px)").matches) return;
+    setMobileGroup(adminGroups.find(group => group.views.includes(view))?.views[0] ?? null);
+    dialog.showModal();
+    setMobileMenuOpen(true);
+  };
+  const selectMobileView = (next: View) => {
+    setFoldedView(null);
+    if (view !== next) { setView(next); setError(""); setNotice(""); }
+    mobileMenu.current?.close();
+  };
+
   const dataGeneration = useRef(0);
   const loadData = useCallback(async (session: AdminUser) => {
     const generation = ++dataGeneration.current;
@@ -458,6 +481,42 @@ export default function AdminPage() {
     finally { setBusy(false); }
   };
 
+  const dashboardNavigation = (mobile = false) => (
+        <nav className="admin-nav" aria-label="أقسام لوحة الإدارة">
+          {adminGroups.map(group=>{
+            const allowed=visibleNav.filter(item=>group.views.includes(item.id));
+            if(!allowed.length)return null;
+            const active=allowed.some(item=>item.id===view);
+            const expanded=mobile ? mobileGroup===group.views[0] : active&&!workspaceFolded;
+            const hasChildren=allowed.length>1||group.showChildren;
+            const childrenId=(mobile?"admin-mobile-nav-":"admin-nav-")+group.views[0];
+            return <div key={group.label}>
+              <button type="button" className={expanded?"active":""} style={{fontWeight:800,marginTop:10}}
+                aria-expanded={mobile&&!hasChildren?undefined:expanded} aria-controls={hasChildren?childrenId:"admin-active-workspace"}
+                aria-current={mobile&&!hasChildren&&active?"page":undefined}
+                onClick={()=>{
+                  if (mobile) {
+                    if (hasChildren) setMobileGroup(expanded ? null : group.views[0]);
+                    else selectMobileView(allowed[0].id);
+                    return;
+                  }
+                  if(active){setFoldedView(expanded?view:null);return;}
+                  setFoldedView(null);setView(allowed[0].id);setError("");setNotice("");
+                }}>
+                {group.label}{(!mobile||hasChildren)&&<span aria-hidden="true" className="admin-nav-caret">{expanded?"⌃":"⌄"}</span>}
+              </button>
+              {hasChildren&&<div id={childrenId} className="admin-nav-subitems" hidden={!expanded}>
+                {allowed.map(item=><button type="button" key={item.id} className={view===item.id?"active":""}
+                  aria-current={view===item.id?"page":undefined}
+                  onClick={()=>{if(mobile){selectMobileView(item.id);return;}if(view!==item.id){setView(item.id);setError("");setNotice("");}}}>
+                  <span aria-hidden="true">{item.icon}</span>{item.label}
+                </button>)}
+              </div>}
+            </div>;
+          })}
+        </nav>
+  );
+
   if (!authChecked) return <main className="admin-gate"><section className="admin-gate-card"><img src="/images/atsh-logo.jpg" alt="" /><h1>مركز إدارة ATSH AI</h1><p>جارٍ التحقق من الجلسة الإدارية…</p></section></main>;
   if (!user) return <main className="admin-gate" dir="rtl">{recoveryMode ? <form className="admin-gate-card" onSubmit={completeOwnerPasswordReset}><img src="/images/atsh-logo.jpg" alt="" /><h1>استعادة كلمة المرور</h1><p>أدخل رمز الاستعادة المرسل إلى بريدك الإلكتروني المسجل. تنتهي صلاحيته خلال 15 دقيقة ويُستخدم مرة واحدة.</p>{recoveryMessage && <p className="success-message" role="status">{recoveryMessage}</p>}<label className="admin-field">رمز الاستعادة<input required autoComplete="one-time-code" value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value)} /></label><label className="admin-field">كلمة المرور الجديدة (12 حرفًا على الأقل)<input type="password" autoComplete="new-password" minLength={12} maxLength={200} required value={newOwnerPassword} onChange={(event) => setNewOwnerPassword(event.target.value)} /></label>{error && <p className="error-message" role="alert">{error}</p>}<button className="button" disabled={busy}>{busy ? "جارٍ التغيير…" : "تغيير كلمة المرور"}</button><button type="button" className="inline-add" onClick={() => { setRecoveryMode(false); setError(""); setRecoveryMessage(""); }}>العودة إلى تسجيل الدخول</button></form> : <form className="admin-gate-card" onSubmit={login}><img src="/images/atsh-logo.jpg" alt="" /><h1>مركز إدارة ATSH AI</h1><p>سجّل الدخول بحساب الإدارة المتصل بخادم ATSH AI.</p><label className="admin-field">البريد الإلكتروني<input type="email" autoComplete="username" required value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} /></label><label className="admin-field">كلمة المرور<input type="password" autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} /></label>{recoveryMessage && <p className="success-message" role="status">{recoveryMessage}</p>}{error && <p className="error-message" role="alert">{error}</p>}<button className="button" disabled={busy}>{busy ? "جارٍ التحقق…" : "تسجيل الدخول"}</button><button type="button" className="inline-add" disabled={busy} onClick={requestOwnerPasswordReset}>نسيت كلمة المرور؟</button><a href="/" className="inline-add">العودة إلى الموقع</a></form>}</main>;
 
@@ -466,37 +525,36 @@ export default function AdminPage() {
       <aside className="admin-sidebar">
         <a className="admin-brand" href="/"><img src={theme.logoUrl || "/images/atsh-logo.jpg"} alt="" /><span><strong>ATSH <b>AI</b></strong><small>مركز الإدارة</small></span></a>
         <div className="admin-nav-label">إدارة المنصة</div>
-        <nav className="admin-nav" aria-label="أقسام لوحة الإدارة">
-          {adminGroups.map(group=>{
-            const allowed=visibleNav.filter(item=>group.views.includes(item.id));
-            if(!allowed.length)return null;
-            const active=allowed.some(item=>item.id===view);
-            const expanded=active&&!workspaceFolded;
-            const hasChildren=allowed.length>1||group.showChildren;
-            const childrenId="admin-nav-"+group.views[0];
-            return <div key={group.label}>
-              <button type="button" className={expanded?"active":""} style={{fontWeight:800,marginTop:10}}
-                aria-expanded={expanded} aria-controls={hasChildren?childrenId:"admin-active-workspace"}
-                onClick={()=>{
-                  if(active){setFoldedView(expanded?view:null);return;}
-                  setFoldedView(null);setView(allowed[0].id);setError("");setNotice("");
-                }}>
-                {group.label}<span aria-hidden="true" className="admin-nav-caret">{expanded?"⌃":"⌄"}</span>
-              </button>
-              {hasChildren&&<div id={childrenId} className="admin-nav-subitems" hidden={!expanded}>
-                {allowed.map(item=><button type="button" key={item.id} className={view===item.id?"active":""}
-                  aria-current={view===item.id?"page":undefined}
-                  onClick={()=>{if(view!==item.id){setView(item.id);setError("");setNotice("");}}}>
-                  <span aria-hidden="true">{item.icon}</span>{item.label}
-                </button>)}
-              </div>}
-            </div>;
-          })}
-        </nav>
+        {dashboardNavigation()}
         <div className="admin-sidebar-bottom"><div className="connection-pill"><i />متصل بخادم ATSH AI</div></div>
       </aside>
+      <dialog ref={mobileMenu} id="admin-mobile-menu" className="admin-mobile-menu" aria-labelledby="admin-mobile-menu-heading"
+        onClose={() => {
+          setMobileMenuOpen(false);
+          if (window.matchMedia("(max-width: 640px)").matches) mobileMenuToggle.current?.focus();
+        }}
+        onClick={event => {
+          if (event.target !== event.currentTarget) return;
+          const box = event.currentTarget.getBoundingClientRect();
+          if (event.clientX < box.left || event.clientX >= box.right || event.clientY < box.top || event.clientY >= box.bottom) {
+            event.currentTarget.close();
+          }
+        }}>
+        <header className="admin-mobile-menu-header">
+          <h2 id="admin-mobile-menu-heading">أقسام لوحة الإدارة</h2>
+          <button type="button" className="admin-mobile-menu-button" aria-label="إغلاق أقسام لوحة الإدارة"
+            onClick={() => mobileMenu.current?.close()} autoFocus>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+        {dashboardNavigation(true)}
+        <a className="admin-mobile-menu-site" href="/">الموقع</a>
+      </dialog>
       <section className="admin-main">
-        <header className="admin-topbar" style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:12}}><div style={{flex:"1 1 120px",minWidth:0}}><h1>{title}</h1></div><div className="admin-top-actions" style={{display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"flex-start",gap:8,minWidth:0,maxWidth:"100%"}}><NotificationInbox /><a className="language-pill" href="/">الموقع</a><div className="admin-identity"><span className="admin-avatar">{user.email.slice(0, 1).toUpperCase()}</span><span><strong>{user.email}</strong><small>{roleLabels[user.role]}</small></span></div><button className="inline-add" onClick={logout}>خروج</button></div></header>
+        <header className="admin-topbar" style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:12}}><button ref={mobileMenuToggle} type="button" className="admin-mobile-menu-button admin-mobile-menu-toggle"
+          aria-label="فتح أقسام لوحة الإدارة" aria-haspopup="dialog" aria-controls="admin-mobile-menu" aria-expanded={mobileMenuOpen} onClick={openMobileMenu}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+        </button><div style={{flex:"1 1 120px",minWidth:0}}><h1>{title}</h1></div><div className="admin-top-actions" style={{display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"flex-start",gap:8,minWidth:0,maxWidth:"100%"}}><NotificationInbox /><a className="language-pill" href="/">الموقع</a><div className="admin-identity"><span className="admin-avatar">{user.email.slice(0, 1).toUpperCase()}</span><span><strong>{user.email}</strong><small>{roleLabels[user.role]}</small></span></div><button className="inline-add" onClick={logout}>خروج</button></div></header>
         
         <div id="admin-active-workspace" className="admin-active-workspace" hidden={workspaceFolded}>
         {error && <div className="error-message" role="alert">{error}</div>}{notice && <div className="success-message" role="status">{notice}</div>}

@@ -1,4 +1,5 @@
 import {test,expect} from "@playwright/test";
+import { openAdminNavigation,selectAdminTab } from "./admin-navigation";
 import {addonCategories} from "../src/lib/addon-categories";
 
 test("central add-on categories reorder, move and appear in both pricing flows",async({page})=>{
@@ -25,13 +26,13 @@ test("central add-on categories reorder, move and appear in both pricing flows",
  await page.route("**/api/catalog",route=>route.fulfill({json:catalog()}));
  await page.route("**/api/site-content/**",route=>route.fulfill({json:{vatRate:14,page:{content:{items:[{slug:"test-system",name:"نظام تجريبي",basePrice:5000,ownershipPrices,published:true}]}}}}));
  await page.goto("/admin");
- const nav=page.getByRole("navigation",{name:"أقسام لوحة الإدارة"});
+ const nav=await openAdminNavigation(page);
  await nav.getByRole("button",{name:"محتوى المنصة",exact:true}).click();
- await nav.getByRole("button",{name:"المنتجات",exact:true}).click();
- await page.getByRole("tab",{name:"الإضافات",exact:true}).click();
  // Readable text throughout the administration shell and the add-on editor.
  await expect(nav.getByRole("button",{name:"المنتجات",exact:true})).toHaveCSS("font-size","15px");
  await expect(nav.getByRole("button",{name:"المنتجات",exact:true})).toHaveCSS("font-weight","600");
+ await selectAdminTab(page,"محتوى المنصة","المنتجات");
+ await page.getByRole("tab",{name:"الإضافات",exact:true}).click();
  await expect(page.locator(".admin-content-title h2").first()).toHaveCSS("font-size",page.viewportSize()!.width<=767?"18px":"20px");
  const field=page.locator(".admin-option-create .admin-field").first();
  await expect(field).toHaveCSS("font-size","14px");

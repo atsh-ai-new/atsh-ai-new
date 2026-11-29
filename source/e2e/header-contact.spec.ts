@@ -1,4 +1,5 @@
 import {test,expect} from "@playwright/test";
+import {openAdminNavigation,closeAdminNavigation,selectAdminTab} from "./admin-navigation";
 
 for (const locale of ["ar","en"]) {
  test("homepage header omits street address and telephone while keeping its controls "+locale,async({page})=>{
@@ -98,7 +99,8 @@ test("admin moves the ticker, previews the draft, publishes and reloads its posi
  });
  await page.route("**/api/site-content/home?locale=*",route=>route.fulfill({json:{page:published}}));
  await page.goto("/admin");
- await page.getByRole("navigation",{name:"أقسام لوحة الإدارة"}).getByRole("button",{name:"محتوى المنصة",exact:true}).click();
+ await selectAdminTab(page,"محتوى المنصة","صفحات المنصة");
+ await page.locator("summary").filter({hasText:"شريط الأخبار والإعلانات المتحرك"}).click();
  const position=page.getByLabel("موضع الشريط في الصفحة");
  await expect(position).toHaveValue("top");
  await page.getByRole("button",{name:"↓ نقل الشريط للأسفل"}).click();
@@ -106,8 +108,10 @@ test("admin moves the ticker, previews the draft, publishes and reloads its posi
  await expect(page.locator('[data-news-ticker-preview="below_header"]')).toBeVisible();
  await position.selectOption("before_footer");
  await page.getByRole("button",{name:"معاينة الموضع على الصفحة"}).click();
- await expect(page.locator('iframe[title="معاينة الرئيسية"]')).toHaveAttribute("src",/^\/ar\?atshPreview=/);
- const preview=page.frameLocator('iframe[title="معاينة الرئيسية"]');
+ const previewFrame=page.locator('iframe[title="معاينة الرئيسية"]');
+ await expect(previewFrame).toHaveAttribute("src",/^\/ar\?atshPreview=/);
+ await previewFrame.scrollIntoViewIfNeeded();
+ const preview=previewFrame.contentFrame();
  await expect(preview.locator(".atsh-news-slot:has(+ .platform-footer) .atsh-news-ticker")).toBeVisible();
  expect(saves).toBe(0);
  await page.getByRole("region",{name:"المعاينة الحية للصفحة"}).getByRole("button",{name:"حفظ ونشر",exact:true}).click();
@@ -115,7 +119,8 @@ test("admin moves the ticker, previews the draft, publishes and reloads its posi
  expect((published.content.newsTicker as {position?:string}).position).toBe("before_footer");
  expect(published.content.newsTicker.text).toBe("خبر تجريبي");
  await page.reload();
- await page.getByRole("navigation",{name:"أقسام لوحة الإدارة"}).getByRole("button",{name:"محتوى المنصة",exact:true}).click();
+ await selectAdminTab(page,"محتوى المنصة","صفحات المنصة");
+ await page.locator("summary").filter({hasText:"شريط الأخبار والإعلانات المتحرك"}).click();
  await expect(page.getByLabel("موضع الشريط في الصفحة")).toHaveValue("before_footer");
 });
 
@@ -175,19 +180,23 @@ for(const role of ["admin","owner"] as const){
   });
   page.on("response",r=>{if(r.status()===403&&r.url().includes("/api/admin/team"))forbidden.push(r.url())});
   await page.goto("/admin");
-  const card=page.locator(".admin-stat").filter({hasText:"أعضاء الفريق"});
-  await expect(card).toBeVisible();
+  const teamTab=(await openAdminNavigation(page)).getByRole("button",{name:"الفريق",exact:true});
   if(role==="admin"){
-   await expect(card).toContainText("غير متاح لصلاحياتك");
+   await expect(teamTab).toHaveCount(0);
+   await closeAdminNavigation(page);
+   await expect(page.locator(".admin-team-permissions-panel")).toHaveCount(0);
    await expect(page.getByText("تعذر تحديث بعض أقسام الإدارة",{exact:false})).toHaveCount(0);
    expect(calls).toBe(0);
    expect(forbidden).toHaveLength(0);
   }else{
+   await expect(teamTab).toBeVisible();
+   await closeAdminNavigation(page);
    await expect(page.getByText("تعذر تحديث بعض أقسام الإدارة: team",{exact:false})).toBeVisible();
-   await expect(card).toContainText("تعذر تحميل البيانات");
+   await selectAdminTab(page,"الفريق");
+   await expect(page.getByRole("heading",{name:"فريق الإدارة"})).toBeVisible();
+   await expect(page.locator(".admin-team-permissions-panel .admin-team-row")).toHaveCount(0);
    expect(calls).toBe(1);
   }
-  await expect(card.locator("strong")).toHaveText("—");
  });
 }
 
@@ -204,9 +213,10 @@ for(const role of ["admin","viewer"] as const){
    return route.fulfill({json:{}});
   });
   await page.goto("/admin");
-  await expect(page.locator(".admin-stat").filter({hasText:"أعضاء الفريق"}).locator("strong")).toHaveText("1");
-  await page.getByRole("navigation",{name:"أقسام لوحة الإدارة"}).getByRole("button",{name:"الفريق",exact:true}).click();
+
+  await selectAdminTab(page,"الفريق");
   await expect(page.getByText("عضو الفريق التجريبي",{exact:true})).toBeVisible();
+  await expect(page.locator(".admin-team-permissions-panel .admin-team-row")).toHaveCount(1);
   await expect(page.getByRole("button",{name:"إنشاء الحساب"})).toHaveCount(0);
   await expect(page.getByRole("button",{name:"حذف نهائي"})).toHaveCount(0);
   expect(requested).toBeGreaterThan(0);
@@ -228,7 +238,7 @@ test("owner changes a single team permission and sees the persisted result after
   return route.fulfill({json:{}});
  });
  await page.goto("/admin");
- await page.getByRole("navigation",{name:"أقسام لوحة الإدارة"}).getByRole("button",{name:"الفريق",exact:true}).click();
+ await selectAdminTab(page,"الفريق");
  const checkbox=page.locator(".admin-team-row").filter({hasText:"مدير اختباري"}).getByLabel("الفريق",{exact:true});
  await expect(checkbox).not.toBeChecked();
  await checkbox.click({timeout:10000});
@@ -236,7 +246,7 @@ test("owner changes a single team permission and sees the persisted result after
  await expect(page.getByText("تم حفظ صلاحيات العضو.",{exact:true})).toBeVisible();
  expect(writes).toEqual([{team:true}]);
  await page.reload();
- await page.getByRole("navigation",{name:"أقسام لوحة الإدارة"}).getByRole("button",{name:"الفريق",exact:true}).click();
+ await selectAdminTab(page,"الفريق");
  await expect(checkbox).toBeChecked();
  await checkbox.click({timeout:10000});
  await expect(checkbox).not.toBeChecked();
@@ -257,25 +267,29 @@ test("open manager dashboard follows team grants and revocations and recovers ta
   return route.fulfill({json:{}});
  });
  await page.goto("/admin");
- const teamTab=page.getByRole("navigation",{name:"أقسام لوحة الإدارة"}).getByRole("button",{name:"الفريق",exact:true});
+ const teamTab=()=>openAdminNavigation(page).then(nav=>nav.getByRole("button",{name:"الفريق",exact:true}));
  await expect(page.getByText("تعذر تحميل المهام",{exact:true})).toBeVisible();
  await expect(page.getByText("لا توجد مهام مسندة حاليًا.",{exact:true})).toHaveCount(0);
- await expect(teamTab).toHaveCount(0);
+ await expect(await teamTab()).toHaveCount(0);
+ await closeAdminNavigation(page);
  expect(teamReads).toBe(0);
  team=true;tasksAvailable=true;
  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
- await expect(teamTab).toBeVisible();
+ await expect(await teamTab()).toBeVisible();
+ await closeAdminNavigation(page);
  await expect(page.getByText("تعذر تحميل المهام",{exact:true})).toHaveCount(0);
  await expect(page.getByText("لا توجد مهام مسندة حاليًا.",{exact:true})).toBeVisible();
- await expect(page.locator(".admin-stat").filter({hasText:"أعضاء الفريق"}).locator("strong")).toHaveText("1");
- await teamTab.click();
+
+ await selectAdminTab(page,"الفريق");
  await expect(page.getByText("عضو الفريق المباشر",{exact:true})).toBeVisible();
+ await expect(page.locator(".admin-team-permissions-panel .admin-team-row")).toHaveCount(1);
  await expect(page.getByRole("button",{name:"إنشاء الحساب"})).toHaveCount(0);
  team=false;
  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
- await expect(teamTab).toHaveCount(0);
+ await expect(await teamTab()).toHaveCount(0);
+ await closeAdminNavigation(page);
  await expect(page.getByText("عضو الفريق المباشر",{exact:true})).toHaveCount(0);
- await expect(page.locator(".admin-stat").filter({hasText:"أعضاء الفريق"}).locator("strong")).toHaveText("—");
+ await expect(page.locator(".admin-team-permissions-panel")).toHaveCount(0);
  expect(teamReads).toBe(1);
 });
 
@@ -294,21 +308,27 @@ test("studio imports custom actors and backgrounds directly into the project",as
   return route.fulfill({json:{}});
  });
  await page.goto("/admin");
- await page.getByRole("button",{name:"فيديو",exact:true}).click();
- await page.getByRole("button",{name:"منشئ المحتوى",exact:true}).click();
- await page.getByLabel("المنتج أو فكرة الإعلان").fill("اختبار إعلان بصور خاصة");
+ await selectAdminTab(page,"الاستوديو","الاستوديو");
+ await page.getByRole("navigation",{name:"مساحة المشروع"}).getByRole("button",{name:"إنشاء إعلان",exact:true}).click();
+ await page.getByLabel("اسم الإعلان",{exact:true}).fill("اختبار إعلان بصور خاصة");
+ await page.getByRole("button",{name:"ابدأ الإعلان",exact:true}).click();
+ const castMode=page.locator("select").filter({has:page.getByRole("option",{name:"خلّي المساعد يقترح",exact:true})});
+ await castMode.selectOption("auto");
  await page.getByRole("button",{name:"اقترح خطة مجانية"}).click();
+ await page.getByRole("button",{name:"استخدم الخطة واملأ الحقول"}).click();
  // Use a browser-generated valid transparent PNG rather than a real customer's image.
  const png=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=16;c.height=16;const ctx=c.getContext("2d")!;ctx.fillStyle="#4585a5";ctx.fillRect(4,4,8,8);return c.toDataURL("image/png").split(",")[1]});
  const image={name:"asset.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")};
+ await page.locator(".cartoon-character").filter({hasText:"نور"}).locator("summary").filter({hasText:"صور البطل والوضعيات"}).click();
  await page.getByLabel("رفع صورة مباشرة — نور",{exact:true}).setInputFiles(image);
  await expect(page.getByAltText("صورة نور",{exact:true})).toBeVisible();
- await page.getByRole("button",{name:"3 المشاهد والتحريك"}).click();
+ await expect(page.getByRole("heading",{name:"السيناريو والمشاهد والحوار"})).toBeVisible();
+ await page.locator("summary").filter({hasText:"ضبط الحركة وتوزيع الأبطال"}).click();
  await page.getByLabel("رفع خلفية المشهد مباشرة من جهازك").setInputFiles(image);
  await expect(page.getByAltText("المشهد المخصص")).toBeVisible();
  await expect(page.getByLabel("طريقة تركيب المشهد")).toHaveValue("background");
  await expect(page.getByLabel("حركة الصور")).toHaveValue("stand");
- await page.getByRole("button",{name:"حفظ المشروع",exact:true}).click();
+ await page.getByRole("button",{name:"حفظ مسودة",exact:true}).click();
  await expect.poll(()=>posted?.productionPlan?.animation?.cast?.[0]?.artwork?.images?.[0]?.pose).toBe("stand");
  expect(posted.productionPlan.animation.shots[0].artwork.mode).toBe("background");
  expect(posted.productionPlan.animation.cast[0].artwork.images[0].image.length).toBeGreaterThan(10);
