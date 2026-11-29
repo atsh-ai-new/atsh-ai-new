@@ -31,7 +31,10 @@ for(const mode of ["ok","refusal","offline"])test("cartoon idea preview does not
   safeContentFilename:s=>s,detectSourceFile:()=>"text/plain",decodeBase64Header:()=>"",decodeContentText:b=>b.toString(),
   openAiResponseText:data=>data.output_text,
   fetch:async(_url,options)=>{
-   verifyStrict(JSON.parse(options.body).text.format.schema);
+   const schema=JSON.parse(options.body).text.format.schema;
+   verifyStrict(schema);
+   // Mouth timings are defined only after audio exists, not during idea planning.
+   assert.ok(!Object.hasOwn(schema.properties.productionPlan.properties.animation.properties.shots.items.properties.dialogue.items.properties,"mouthCues"));
    if(mode==="offline")throw Error("offline");
    return {ok:true,json:async()=>({output_text:mode==="refusal"?"":JSON.stringify({title:"اختبار",briefMarkdown:"ملخص الإعلان المقترح قبل القبول والحفظ.",productionPlan:fixture})})};
   }};
