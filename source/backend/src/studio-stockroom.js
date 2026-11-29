@@ -5,7 +5,17 @@ import {isAbsolute,resolve} from "node:path";
 export const studioStockroomPath="/api/admin/studio-stockroom";
 const escape=value=>String(value??"").replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[x]);
 const validFile=/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,110}\.(?:blend|png|txt|json|zip)$/;
-const castIds=["snow","man","rain","female","boy","spring"];
+const caireneVoiceByCharacter=Object.freeze({
+ snow:"egyptian-male",man:"egyptian-male-2",
+ rain:"egyptian-female",female:"egyptian-female-2",
+ boy:"egyptian-child-male",spring:"egyptian-child-female",
+});
+const castIds=Object.keys(caireneVoiceByCharacter);
+const caireneVoiceLabels=Object.freeze({
+ "egyptian-male":"راجل ١","egyptian-male-2":"راجل ٢",
+ "egyptian-female":"ست ١","egyptian-female-2":"ست ٢",
+ "egyptian-child-male":"ولد","egyptian-child-female":"بنت",
+});
 const supportedLocationCategories=["care","education","retail","offices","lifestyle","media","mobility","construction"];
 function readLocations(raw){
  const value=JSON.parse(raw);
@@ -39,6 +49,7 @@ function readCatalog(raw,allowFull){
  const permitted=new Set();
  for(const a of m.characters){
   if(a.autoRenderApproved!==false||!Array.isArray(a.files)||!a.files.length||!Array.isArray(a.views)||!Array.isArray(a.outfits))throw Error("Stockroom entry incomplete");
+  a.caireneVoiceId=caireneVoiceByCharacter[a.id];
   if(a.cameraSlots!==undefined&&(!Array.isArray(a.cameraSlots)||a.cameraSlots.length!==8||!a.cameraSlots.every((v,i)=>v===i*45)))throw Error("Invalid embedded camera slots");
   const files=[...a.files,...a.views,...(a.details??[]),...(a.creditFiles??[])];
   for(const f of files){
@@ -54,7 +65,7 @@ function html(m){
  'body{margin:24px auto;max-width:1100px;padding:0 16px;background:#111a2c;color:#eef4ff;font:16px/1.6 system-ui}a{color:#abd9ff}nav li{display:inline-block;margin:5px}.cast{display:grid;grid-template-columns:repeat(auto-fit,minmax(325px,1fr));gap:15px}article{border:1px solid #54657b;background:#1c2b41;border-radius:14px;padding:16px;min-width:0}.views{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:6px}figure{margin:0}img{width:100%;height:auto;display:block;border-radius:7px}small{color:#c8d9f1}</style>'+
  '<h1>مكتبة شخصيات ATSH AI</h1><p>مكتبة خاصة بصاحب المنصة. ملفات Blender أصلية قابلة للفتح. إتاحة الملف هنا مش معناها اعتماده على محرك الرندر الآلي.</p>'+
  '<nav aria-label="أقسام المكتبة"><ul>'+m.characters.map(a=>'<li><a href="#'+escape(a.id)+'">'+escape(a.name)+' · '+escape(a.role)+'</a></li>').join("")+'</ul></nav><main class="cast">'+m.characters.map(a=>
- '<article id="'+escape(a.id)+'"><h2>'+escape(a.name)+' <small>'+escape(a.role)+'</small></h2><p>'+escape(a.note)+'</p><h3>الدولاب</h3><ul>'+a.outfits.map(o=>'<li>'+escape(o.label)+': '+escape(o.status)+'</li>').join("")+'</ul><h3>ملفات Blender</h3><ul>'+
+ '<article id="'+escape(a.id)+'"><h2>'+escape(a.name)+' <small>'+escape(a.role)+'</small></h2><p>'+escape(a.note)+'</p><p>الصوت القاهري: '+escape(caireneVoiceLabels[a.caireneVoiceId])+'</p><h3>الدولاب</h3><ul>'+a.outfits.map(o=>'<li>'+escape(o.label)+': '+escape(o.status)+'</li>').join("")+'</ul><h3>ملفات Blender</h3><ul>'+
  a.files.map(f=>'<li><a href="'+link(f)+'">'+escape(f.label)+'</a> <small>('+Math.round(f.bytes/1048576)+' MiB)</small></li>').join("")+
  '</ul><h3>الزوايا والمعاينات</h3><p>'+escape(a.viewsNote)+'</p><div class="views">'+[...a.views,...(a.details??[])].map(f=>'<figure><a href="'+link(f)+'"><img loading="lazy" src="'+link(f)+'" alt="'+escape(f.label)+'"></a><figcaption>'+escape(f.label)+'</figcaption></figure>').join("")+
  '</div><p>المصدر والترخيص: <a rel="noreferrer" href="'+escape(a.source)+'">'+escape(a.license)+'</a>'+(a.creditFiles??[]).map(f=>' · <a href="'+link(f)+'">'+escape(f.label)+'</a>').join("")+'</p></article>').join("")+'</main></html>';
