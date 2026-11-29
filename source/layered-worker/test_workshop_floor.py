@@ -24,3 +24,15 @@ class WorkshopFloorTest(unittest.TestCase):
         box=a.getchannel("A").getbbox()
         self.assertTrue(302<box[1]<=box[3]<318,box)
         self.assertTrue(box[0]<round(.38*640)<box[2],box)
+
+    def test_rigged_speech_hold_has_contacts_but_other_gestures_do_not(self):
+        placement={**self.actors[0][0],"gesture":"explain"}
+        rig={"left-leg":(self.pose,.3,.5)}
+        cast=[(placement,{"stand":self.pose},rig)]
+        def count(camera,actors,planted):
+            return len(contact_shadows(self.size,{"camera":camera},self.plate,actors,{},planted))
+        self.assertEqual(count("wide",cast,{"nour"}),1)
+        self.assertEqual(count("wide",cast,set()),0)
+        self.assertEqual(count("medium",cast,{"nour"}),0)
+        self.assertEqual(count("wide",[(placement,{"stand":self.pose},{})],{"nour"}),0)
+        self.assertEqual(count("wide",[({**placement,"action":"walk"},{"stand":self.pose},rig)],{"nour"}),0)

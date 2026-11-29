@@ -248,7 +248,7 @@ def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,
         elif gesture!="idle":pose=pictures.get(gesture,stand) # Hold complete illustrated pose; never crossfade incompatible silhouettes.
         if amp>.15 and action=="stand" and gesture=="idle":pose=pictures.get("talk-open",pose) # Avoid translucent double faces and limbs.
         place(canvas,pose,x,y,height)
-def contact_shadows(size,scene,shot,actors,grounded):
+def contact_shadows(size,scene,shot,actors,grounded,planted_dialogue=()):
     art=shot.get("artwork") or {}
     frame="9:16" if size[0]<size[1] else "16:9"
     if CONTACT_PLATES.get(art.get("id"))!=frame or art.get("mode")!="background" or scene_camera(scene.get("camera"))[0]=="medium":return []
@@ -259,8 +259,13 @@ def contact_shadows(size,scene,shot,actors,grounded):
         im=Image.new("RGBA",(sw,sh));d=ImageDraw.Draw(im)
         d.ellipse((sw*.07,sh*.27,sw*.93,sh*.72),fill=(39,26,18,126))
         return im.filter(ImageFilter.GaussianBlur(max(1,sh*.14)))
-    for placement,pictures,_ in actors:
-        if (placement.get("action") or placement.get("pose") or "stand")!="stand" or placement.get("gesture")!="idle":continue
+    for placement,pictures,rig in actors:
+        action=placement.get("action") or placement.get("pose") or "stand"
+        gesture=placement.get("gesture")
+        # The speech pose moves only the upper body. No inferred grounding
+        # on static pose swaps, on walking, or on uncalibrated backgrounds.
+        planted=gesture=="explain" and placement["characterId"] in planted_dialogue and bool(rig)
+        if action!="stand" or (gesture!="idle" and not planted):continue
         x=SLOTS[placement["position"]]*w
         step=grounded.get(placement["characterId"])
         if step:
@@ -455,7 +460,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                     performance_beats.setdefault(speaker,[]).extend(speech_beats(track,start,end))
             for beats in performance_beats.values():beats.sort()
         grounded=resolve_grounded(size,scene,shot,actors,{c["id"]:c.get("name","") for c in a["cast"]})
-        contacts=contact_shadows(size,scene,shot,actors,grounded)
+        contacts=contact_shadows(size,scene,shot,actors,grounded,performance_beats)
         props=[(p,img(p["image"]),img(p["stateImage"]) if p.get("stateImage") else None) for p in shot.get("props",[])]
         cmd=["ffmpeg","-nostdin","-loglevel","error","-y","-f","rawvideo","-pix_fmt","rgba","-s",f"{size[0]}x{size[1]}","-r",str(FPS),"-i","-","-an","-c:v","libx264","-threads","2","-preset","veryfast","-crf","23","-pix_fmt","yuv420p",str(out)]
         proc=subprocess.Popen(cmd,stdin=subprocess.PIPE)
