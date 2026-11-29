@@ -21,7 +21,7 @@ function candidatesFromInput(value:string):string[] {
  return DOMAIN_EXTENSIONS.map(extension=>name+extension);
 }
 
-export default function DomainLookup({onDomainChange,locale="ar",source="configurator",value}:{onDomainChange?:(value:string)=>void;locale?:"ar"|"en";source?:"configurator"|"catalog";value?:string}){
+export default function DomainLookup({onDomainChange,locale="ar",source="configurator",value,intro}:{onDomainChange?:(value:string)=>void;locale?:"ar"|"en";source?:"configurator"|"catalog";value?:string;intro?:string}){
  const en=locale==="en";
  const t=(ar:string,english:string)=>en?english:ar;
  const [name,setName]=useState("");
@@ -100,6 +100,7 @@ export default function DomainLookup({onDomainChange,locale="ar",source="configu
  return <section dir={en?"ltr":"rtl"} aria-label={t("بحث حقيقي عن الدومين","Live domain search")}
   style={{padding:"clamp(12px,3vw,16px)",margin:"12px 0",border:"1px solid #d9e2ed",borderRadius:14,background:"white"}}>
   <h3 style={{margin:"0 0 7px",color:"#203958",fontSize:18}}>{t("ابحث عن الدومين الذي تريده","Find your domain")}</h3>
+  {intro&&<p style={{fontSize:14,fontWeight:600,color:"#64748b",lineHeight:1.7,margin:"0 0 7px"}}>{intro}</p>}
   <p style={{fontSize:14,fontWeight:600,color:"#64748b",lineHeight:1.7,margin:"0 0 12px"}}>
    {t("اكتب الاسم فقط مثل atsh للبحث في عدة امتدادات، أو اكتب الدومين كاملًا مثل atsh.com.",
     "Enter a name like atsh to check several extensions, or a complete domain like atsh.com.")}
