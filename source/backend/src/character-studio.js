@@ -1,7 +1,7 @@
 import {artImage,heroImage,rigSchema,outfitsSchema,audioData,walkCyclesSchema} from "./content-studio-assets.js";
 import { z } from "zod";
 import {registerPortraitRoutes,portraitCancelSQL} from "./portrait-worker.js";
-import {onlineVoiceCatalog,voiceIdSchema,voicePerformanceModes,voicePerformanceSchema,performancePolicySchema,synthesizeStudioVoice} from "./studio-voices.js";
+import {onlineStudioCairoCatalog,studioCairoVoiceSchema,voiceIdSchema,voicePerformanceModes,voicePerformanceSchema,performancePolicySchema,synthesizeStudioCairoVoice} from "./studio-voices.js";
 import {registerLayeredRoutes,layeredCancelSQL,completeWalk} from "./layered-worker.js";
 import { createHash } from "node:crypto";
 const color=z.string().regex(/^#[0-9a-f]{6}$/i);
@@ -137,10 +137,10 @@ export function registerCharacterRoutes(app,{pool,requireAdmin,requirePermission
    await c.query("COMMIT");res.json({deleted:true});
   }catch(e){await c.query("ROLLBACK");throw e;}finally{c.release();}
  }));
- app.get("/api/admin/content-studio/voices",...auth,route(async(_req,res)=>res.set("Cache-Control","no-store").json({voices:await onlineVoiceCatalog(),performanceModes:voicePerformanceModes,performancePolicies:true})));
+ app.get("/api/admin/content-studio/voices",...auth,route(async(_req,res)=>res.set("Cache-Control","no-store").json({voices:await onlineStudioCairoCatalog(),performanceModes:voicePerformanceModes,performancePolicies:true})));
  app.post("/api/admin/content-studio/voice-preview",...auth,rateLimit({windowMs:60000,limit:5,standardHeaders:"draft-8",legacyHeaders:false}),route(async(req,res)=>{
-  const p=z.object({text:z.string().trim().min(1).max(90),pronunciation:z.string().max(90),performance:voicePerformanceSchema.optional(),voiceId:voiceIdSchema.optional(),pitch:z.number().min(-3).max(3),speed:z.number().min(.8).max(1.2),intonation:z.number().min(.8).max(1.2)}).strict().safeParse(req.body);if(!p.success||/[A-Za-z]/.test(p.data.pronunciation||p.data.text))return res.status(400).json({error:"اكتب نصًا عربيًا قصيرًا."});
-  try{const audio=await synthesizeStudioVoice(p.data);res.type("audio/wav").set("Cache-Control","no-store").send(audio);}catch{return res.status(502).json({error:"الصوت غير متاح أو تعذرت معاينته."})}
+  const p=z.object({text:z.string().trim().min(1).max(90),pronunciation:z.string().max(90),performance:voicePerformanceSchema.optional(),voiceId:studioCairoVoiceSchema,pitch:z.number().min(-3).max(3),speed:z.number().min(.8).max(1.2),intonation:z.number().min(.8).max(1.2)}).strict().safeParse(req.body);if(!p.success||/[A-Za-z]/.test(p.data.pronunciation||p.data.text))return res.status(400).json({error:"اختار صوت قاهري من الستة واكتب نصًا عربيًا قصيرًا."});
+  try{const audio=await synthesizeStudioCairoVoice(p.data);res.type("audio/wav").set("Cache-Control","no-store").send(audio);}catch{return res.status(502).json({error:"الصوت غير متاح أو تعذرت معاينته."})}
  }));
  app.post("/api/integrations/content-studio/:id/progress",route(async(req,res)=>{
   const token=String(req.get("authorization")||"").replace(/^Bearer /,"");if(!uuid.test(req.params.id)||!/^([a-f0-9]{64})$/.test(token))return res.status(401).end();

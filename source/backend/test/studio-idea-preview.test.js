@@ -2,6 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {z} from "zod";
+import {defaultStudioVoices} from "../src/studio-sound-policy.js";
 import {characterAnimationSchema,refineCharacterPlan,LEGACY_SCENE_LIMIT,LAYERED_SCENE_LIMIT} from "../src/character-studio.js";
 
 const code=readFileSync(new URL("../src/server.js",import.meta.url),"utf8");
@@ -25,7 +26,7 @@ for(const mode of ["ok","refusal","offline"])test("cartoon idea preview does not
  const headers={"x-analysis-consent":"openai-cartoon","x-file-name":"idea.txt","content-type":"text/plain"};
  const req={get:k=>headers[k],body:Buffer.from("اقتراح إعلان للعيادة"),admin:{email:"qa@example.invalid"}};
  const res={code:200,status(n){this.code=n;return this;},json(body){this.body=body;return this;}};
- const deps={z,characterAnimationSchema,refineCharacterPlan,LEGACY_SCENE_LIMIT,LAYERED_SCENE_LIMIT,req,res,
+ const deps={z,characterAnimationSchema,refineCharacterPlan,LEGACY_SCENE_LIMIT,LAYERED_SCENE_LIMIT,defaultStudioVoices,req,res,
   process:{env:{OPENAI_API_KEY:"mock",OPENAI_MODEL:"mock"}},
   pool:{query(){assert.fail("preview must never write a draft or audit row");}},
   safeContentFilename:s=>s,detectSourceFile:()=>"text/plain",decodeBase64Header:()=>"",decodeContentText:b=>b.toString(),
@@ -48,6 +49,7 @@ for(const mode of ["ok","refusal","offline"])test("cartoon idea preview does not
  if(mode==="ok"){
   assert.equal(res.code,200);
   assert.equal(res.body.suggestion.productionPlan.scenes[0].camera,"wide:left");
+  assert.equal(res.body.suggestion.productionPlan.animation.cast[0].voice.voiceId,"egyptian-female");
   assert.equal(res.body.suggestion.id,undefined);
   assert.equal(res.body.draft,undefined);
  }else assert.equal(res.code,502);

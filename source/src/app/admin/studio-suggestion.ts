@@ -1,4 +1,4 @@
-import {libraryArtSnapshot,sceneCamera,sceneCameraValue,validateCartoon,type Brief,type CameraAngle,type CameraDistance,type CartoonPlan,type Placement} from "./cartoon-plan";
+import {defaultStudioCairoVoice,isStudioCairoVoice,libraryArtSnapshot,sceneCamera,sceneCameraValue,validateCartoon,type Brief,type CameraAngle,type CameraDistance,type CartoonPlan,type Placement} from "./cartoon-plan";
 import type {AssetData,AssetEntry} from "./studio-assets";
 
 export type SuggestionAsset=AssetEntry&{payload:AssetData};
@@ -18,7 +18,7 @@ export function suggestionCandidates(entries:AssetEntry[],context:string){
  const animal=/حيوان|قط(?:ة|ط)|كلب|أرنب|حصان|بطة/.test(context);
  const location=locationRules.find(([,re])=>re.test(context))?.[0];
  return [
-  ...active.filter(a=>a.kind==="hero").sort((a,b)=>Number((b.category==="animal")===animal)-Number((a.category==="animal")===animal)).slice(0,6),
+  ...active.filter(a=>a.kind==="hero"&&a.category==="animal").sort((a,b)=>Number((b.category==="animal")===animal)-Number((a.category==="animal")===animal)).slice(0,6),
   ...active.filter(a=>a.kind==="background").sort((a,b)=>Number(b.locationType===location)-Number(a.locationType===location)).slice(0,5),
   ...active.filter(a=>a.kind==="music"&&(a.category==="effect"?effectRules.some(([when,name])=>when.test(context)&&name.test(a.name)): /هاد|خفيف|calm|soft/i.test(a.name))).slice(0,4)
  ];
@@ -27,7 +27,7 @@ function choose<T>(xs:T[],n:number){return xs.length?xs[n%xs.length]:undefined;}
 function heroReady(a:SuggestionAsset){return a.payload.images.some(x=>x.pose==="stand")&&(a.payload.rig?.length||a.payload.images.some(x=>x.pose==="talk-open"));}
 function pickHeroOrder(assets:SuggestionAsset[],context:string){
  const animal=/حيوان|قط(?:ة|ط)|كلب|أرنب|حصان|بطة/.test(context);
- return assets.filter(x=>x.kind==="hero"&&heroReady(x)).sort((a,b)=>Number((b.category==="animal")===animal)-Number((a.category==="animal")===animal));
+ return assets.filter(x=>x.kind==="hero"&&x.category==="animal"&&heroReady(x)).sort((a,b)=>Number((b.category==="animal")===animal)-Number((a.category==="animal")===animal));
 }
 export function hydrateSuggestion(source:CartoonPlan,brief:Brief,assets:SuggestionAsset[],performance:string[],useTemplateCamera:boolean,selected:CartoonPlan["animation"]["cast"]=[],selectedBackground?:SuggestionAsset){
  const ready=assets.filter(x=>!x.archived&&x.renderReady!==false),context=[brief.product,brief.benefit,source.concept].join(" ");
@@ -36,7 +36,7 @@ export function hydrateSuggestion(source:CartoonPlan,brief:Brief,assets:Suggesti
   if(selected[i])return {...selected[i],id:c.id};
   const a=heroes[i], v=a?.payload.voice, savedVoice=v?.voiceId;
   // Connectivity only controls preview/production, never the chosen identity.
-  const voiceId=savedVoice??c.voice.voiceId??"local-msa";
+  const voiceId=isStudioCairoVoice(savedVoice)?savedVoice:isStudioCairoVoice(c.voice.voiceId)?c.voice.voiceId:defaultStudioCairoVoice(i);
   const baseName=a?.name.trim().slice(0,24)||c.name.trim().slice(0,24)||"بطل";
   const name=names.has(baseName)?`${baseName} ${i+1}`:baseName; names.add(name);
   return {...c,name,voice:{...c.voice,...v,voiceId},...(a?{artwork:libraryArtSnapshot({id:a.id,revision:a.revision,images:a.payload.images.filter(x=>["stand","talk-open","explain","point","wave","walk-a","walk-b"].includes(x.pose)),rig:a.payload.rig,walkCycles:a.payload.walkCycles})}:{})};
@@ -86,10 +86,10 @@ export function hydrateSuggestion(source:CartoonPlan,brief:Brief,assets:Suggesti
    effect:sound?{id:sound.id,revision:sound.revision,audio:sound.payload.audio!}:undefined};
  });
  const plan:CartoonPlan={...source,scenes,animation:{...a,renderer:"layers-v1",cast,shots,performancePolicy:policy,
-  music:true,musicTrack:music?{id:music.id,revision:music.revision,audio:music.payload.audio!}:undefined}};
+  music:Boolean(music),musicTrack:music?{id:music.id,revision:music.revision,audio:music.payload.audio!}:undefined}};
  // Do not generate an unrenderable suggestion merely by attaching optional media.
  for(const s of [...shots].reverse())if(alreadyOver(plan))delete s.effect;
- if(alreadyOver(plan))delete plan.animation.musicTrack;
+ if(alreadyOver(plan)){delete plan.animation.musicTrack;plan.animation.music=false;}
  if(selectedBackground&&alreadyOver(plan))throw Error("الخطة كبيرة مع الخلفية المختارة. اختار خلفية أخف أو مدة أقصر.");
  for(const s of [...shots].reverse())if(alreadyOver(plan))delete s.artwork;
  return plan;

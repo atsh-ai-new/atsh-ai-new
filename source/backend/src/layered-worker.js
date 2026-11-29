@@ -1,5 +1,6 @@
 import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
-import {voiceAvailable,synthesizeStudioVoice,resolveVoicePerformance,prepareVoicePerformance} from "./studio-voices.js";
+import {requireCurrentStudioSound} from "./studio-sound-policy.js";
+import {studioCairoVoiceAvailable,synthesizeStudioCairoVoice,resolveVoicePerformance,prepareVoicePerformance} from "./studio-voices.js";
 import {contentVideoTimeoutMinutes} from "./content-video-timeout.js";
 
 import {studioCinemaConfig,studioCinemaProtectedDraftId,validCinemaDigest,cinemaPreviewEligible} from "./studio-cinema.js";
@@ -29,8 +30,9 @@ export function layeredAuthorized(header,secret=process.env.LAYERED_WORKER_TOKEN
 export function layeredInput(plan){
  const a=plan?.animation;
  if(!a||a.renderer!=="layers-v1"||!["9:16","16:9"].includes(plan.campaign.format))throw Error("اختر محرك الأنيميشن 2.5D ومقاس الشاشة.");
+ requireCurrentStudioSound(a);
  for(const shot of a.shots){
-  if(shot.dialogue.some(l=>!voiceAvailable(a.cast.find(c=>c.id===l.speakerId)?.voice.voiceId)))throw Error("أحد أصوات الشخصيات غير مجهز.");
+  if(shot.dialogue.some(l=>!studioCairoVoiceAvailable(a.cast.find(c=>c.id===l.speakerId)?.voice.voiceId)))throw Error("أحد أصوات الشخصيات غير مجهز.");
   if(shot.dialogue.some(l=>l.text.length>90||(l.pronunciation||"").length>90))throw Error("اختصر كل جملة إلى 90 حرفًا.");
   if(shot.props?.some(p=>["open","close"].includes(p.motion)&&!p.stateImage))throw Error("حركة الباب تتطلب صورة الحالة الأخرى.");
   if(shot.artwork?.mode==="full")continue;
@@ -132,6 +134,10 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
    // The dedicated worker only needs the locked format and shot durations.
    return res.json({id:row.id,jobToken:token,cinemaManifest:_cinemaManifest,plan:{campaign:{format:plan.campaign.format},scenes:plan.scenes.map(s=>({seconds:s.seconds}))}});
   }
+  try{requireCurrentStudioSound(plan.animation);}catch(e){
+   await pool.query("UPDATE content_studio_drafts SET status='reviewed',updated_at=now(),production_plan=(production_plan-'_jobToken'-'_jobProgress'-'_godotPilot')||jsonb_build_object('_productionError','retired_studio_audio') WHERE id=$1 AND production_plan->>'_jobToken'=$2",[row.id,digest(token)]);
+   return res.status(204).end();
+  }
   if(_godotPilot===true)return res.json({id:row.id,jobToken:token,godotPilot:true,plan});
   const keepPreview=supportsShotCache&&plan._studioSaved===false&&typeof row.updated_by==="string"&&row.updated_by;
   const keys=keepPreview?previewVoiceKeys(plan.animation):null;
@@ -166,7 +172,7 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
   const a=q.rows[0].production_plan.animation,line=a.shots.flatMap(s=>s.dialogue).find(l=>l.id===lineId),c=a.cast.find(c=>c.id===line?.speakerId);
   if(!line||!c)return res.status(404).end();
   try{
-   const audio=await synthesizeStudioVoice(lineVoiceInput(a,line,c));
+   const audio=await synthesizeStudioCairoVoice(lineVoiceInput(a,line,c));
    res.type("audio/wav").set("Cache-Control","no-store").send(audio);
   }catch{return res.status(502).end();}
  }));
