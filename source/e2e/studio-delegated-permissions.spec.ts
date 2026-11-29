@@ -19,7 +19,7 @@ test("one Studio permission controls private production, assets and native wardr
  const logins=[];
  for(const [role,assistant,content] of [["viewer",true,false],["editor",false,false],["editor",false,true]] as const){
   const email="permission-"+randomUUID()+"@example.test";
-  expect((await administrator.post("/api/admin/team",{data:{email,displayName:"Studio QA",role,password,permissions:{assistant,content}}})).status()).toBe(201);
+  expect((await administrator.post("/api/admin/team",{data:{email,displayName:"Studio QA",role,password,permissions:{studio:assistant,assistant:false,content}}})).status()).toBe(201);
   logins.push({email,password});
  }
  const [allowed,denied,publisher]=logins;
@@ -96,7 +96,7 @@ test("one Studio permission controls private production, assets and native wardr
   expect((await context.delete(slot)).status()).toBe(403);
   expect((await context.delete(asset)).status()).toBe(403);
   expect((await context.post(draft+"/produce",{headers:{"Content-Type":"application/vnd.atsh-ad-production+json"},data:"{}"})).status()).toBe(403);
-  expect((await context.get("/api/admin/studio-video-staging")).status()).toBe(person===publisher?200:403);
+  expect((await context.get("/api/admin/studio-video-staging")).status()).toBe(403);
   await context.dispose();
  }
  const deniedBrowser=await page.context().browser()!.newContext({baseURL,viewport:page.viewportSize()??undefined,isMobile:info.project.name.startsWith("mobile"),hasTouch:info.project.name.startsWith("mobile")});

@@ -77,7 +77,7 @@ export function registerStudioStockroom(app,{requireAdmin,requirePermission,rout
  if(!directory&&!locationDirectory)return false;
  if([directory,aliasDirectory,locationDirectory].filter(Boolean).some(d=>!isAbsolute(d)))throw Error("Stockroom needs absolute release, aliases and location paths");
  const root=directory?resolve(directory):null,locationRoot=locationDirectory?resolve(locationDirectory):null;
- const auth=[requireAdmin,requirePermission("assistant")];
+ const auth=[requireAdmin,requirePermission("studio")];
  const headers=res=>res.set({"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"});
  const baseline=()=>readFile(resolve(root,"manifest.json"),"utf8").then(raw=>readCatalog(raw,allowFull));
  if(root&&pool)registerStudioOwnerReferences(app,{pool,base:studioStockroomPath,baseline,auth,route,headers});

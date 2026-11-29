@@ -1,0 +1,62 @@
+import {test,expect} from "@playwright/test";
+import {randomUUID} from "node:crypto";
+import {selectAdminTab} from "./admin-navigation";
+
+const owner=process.env.STUDIO_REFERENCE_TEST_OWNER_EMAIL;
+const password=process.env.STUDIO_REFERENCE_TEST_OWNER_PASSWORD;
+const root="/api/admin/studio-stockroom/manifest";
+
+test("Team shows a single Studio checkbox; legacy access survives and Studio alone cannot publish",async({page,playwright,baseURL})=>{
+ test.setTimeout(90000);
+ if(!owner||!password||!baseURL||new URL(baseURL).hostname!=="127.0.0.1")throw Error("Use disposable local team and Studio fixtures.");
+ const headers={Origin:baseURL};
+ const email="legacy-content-"+randomUUID()+"@example.test";
+ const newEmail="studio-only-"+randomUUID()+"@example.test";
+ expect((await page.request.post("/api/admin/login",{headers,data:{email:owner,password}})).status()).toBe(200);
+ const created=await page.request.post("/api/admin/team",{headers,data:{email,displayName:"Legacy Studio",password,role:"viewer",permissions:{content:true}}});
+ expect(created.status()).toBe(201);
+ const legacyId=(await created.json()).member.id;
+ const signIn=async(email:string)=>{
+  const ctxt=await playwright.request.newContext({baseURL,extraHTTPHeaders:headers});
+  expect((await ctxt.post("/api/admin/login",{data:{email,password}})).status()).toBe(200);
+  return ctxt;
+ };
+ const legacy=await signIn(email);
+ expect((await legacy.get(root)).status()).toBe(200);
+ expect((await legacy.get("/api/admin/pages")).status()).toBe(200);
+ await page.goto("/admin");
+ await selectAdminTab(page,"الفريق");
+ const row=page.locator(".admin-team-row").filter({hasText:email});
+ const studio=row.getByRole("checkbox",{name:"الستوديو",exact:true});
+ const publishing=row.getByRole("checkbox",{name:"نشر وإدارة محتوى الموقع",exact:true});
+ await expect(studio).toHaveCount(1);
+ await expect(studio).toBeChecked();
+ await expect(publishing).toBeChecked();
+ await expect(page.getByRole("checkbox",{name:"إنشاء المحتوى",exact:true})).toHaveCount(0);
+ const toggled=await Promise.all([page.waitForResponse(r=>r.request().method()==="PATCH"&&r.url().endsWith("/team/"+legacyId)),studio.click()]);
+ expect(toggled[0].status()).toBe(200);
+ expect((await legacy.get(root)).status()).toBe(403);
+ expect((await legacy.get("/api/admin/studio-video-staging")).status()).toBe(403);
+ expect((await legacy.get("/api/admin/pages")).status()).toBe(200);
+ await expect(studio).not.toBeChecked();
+ await expect(publishing).toBeChecked();
+ const restored=await Promise.all([page.waitForResponse(r=>r.request().method()==="PATCH"&&r.url().endsWith("/team/"+legacyId)),studio.click()]);
+ expect(restored[0].status()).toBe(200);
+ expect((await legacy.get(root)).status()).toBe(200);
+
+ const form=page.locator(".admin-team-form");
+ await form.getByLabel("الاسم",{exact:true}).fill("Studio Only");
+ await form.getByLabel("البريد الإلكتروني",{exact:true}).fill(newEmail);
+ await form.locator("input[type=password]").fill(password);
+ await form.getByRole("checkbox",{name:"الستوديو",exact:true}).check();
+ const added=await Promise.all([page.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/admin/team")),form.getByRole("button",{name:"إنشاء الحساب",exact:true}).click()]);
+ expect(added[0].status()).toBe(201);
+ const only=await signIn(newEmail);
+ const {permissions}=await(await only.get("/api/admin/me")).json();
+ expect(Object.keys(permissions).filter(key=>permissions[key])).toEqual(["studio"]);
+ expect((await only.get(root)).status()).toBe(200);
+ expect((await only.get("/api/admin/pages")).status()).toBe(403);
+ expect((await only.get("/api/admin/visitor-ai-usage")).status()).toBe(403);
+ expect((await only.get("/api/admin/team")).status()).toBe(403);
+ await legacy.dispose();await only.dispose();
+});
