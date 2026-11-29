@@ -3,7 +3,7 @@ import {useEffect,useState,type FormEvent} from "react";
 
 const base="/api/admin/studio-stockroom";
 type File={file:string;label:string;angle?:number};
-type Entry={id:string;name:string;role:string;note:string;outfits:{label:string;status:string}[];views:File[];viewsNote:string;details?:File[];files:File[];autoRenderApproved:false;source:string;license:string;creditFiles?:File[]};
+type Entry={id:string;name:string;role:string;note:string;outfits:{label:string;status:string}[];views:File[];cameraSlots?:number[];viewsNote:string;details?:File[];files:File[];autoRenderApproved:false;source:string;license:string;creditFiles?:File[]};
 type Catalog={characters:Entry[];canRename:boolean};
 const fileUrl=(f:File)=>base+"/asset/"+encodeURIComponent(f.file);
 
@@ -34,7 +34,7 @@ export function NativeWardrobe({compact=false}:{compact?:boolean}){
   <a href={base} target="_blank" rel="noreferrer">فتح مكتبة Blender الكاملة</a>
   {error&&<p role="alert">{error}</p>}{ok&&<p role="status">{ok}</p>}
   {catalog&&<div className="cartoon-projects">{catalog.characters.map(a=><article key={a.id}><h4>{a.name} <small>{a.role}</small></h4>
-   {compact?<>{a.views[0]&&<a href={base+"#"+a.id} target="_blank" rel="noreferrer">{a.views.length} زوايا · تفاصيل الدولاب</a>}</>:<>
+   {compact?<>{<a href={base+"#"+a.id} target="_blank" rel="noreferrer">{a.cameraSlots?.length?a.cameraSlots.length+" كاميرات داخل Blender":a.views.length?a.views.length+" صور زوايا":"ملف Blender"} · تفاصيل الدولاب</a>}</>:<>
     <p>{a.note}</p><ul>{a.outfits.map(o=><li key={o.label}>{o.label}: {o.status}</li>)}</ul>
     <p>{a.viewsNote}</p><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(85px,1fr))",gap:8}}>
      {[...a.views,...(a.details??[])].map(f=><a href={fileUrl(f)} key={f.file} target="_blank" rel="noreferrer"><img loading="lazy" alt={f.label} src={fileUrl(f)} style={{width:"100%",display:"block",borderRadius:6}}/>{f.label}</a>)}

@@ -55,7 +55,7 @@ async function proxy(request: Request, context: RouteContext) {
   const { path } = await context.params;
   const stockroom=path[0]==="studio-stockroom";
   const stockroomFile=stockroom&&path.length===3&&path[1]==="asset";
-  const validStockroomFile=/^[A-Za-z0-9][A-Za-z0-9._-]{0,110}\.(?:blend|png|txt|json)$/;
+  const validStockroomFile=/^[A-Za-z0-9][A-Za-z0-9._-]{0,110}\.(?:blend|png|txt|json|zip)$/;
   if (!path.length || path.some((part,index) => !(stockroomFile&&index===2?validStockroomFile:/^[A-Za-z0-9_-]+$/).test(part))) {
     return NextResponse.json({ message: "مسار الإدارة غير صالح." }, { status: 400 });
   }

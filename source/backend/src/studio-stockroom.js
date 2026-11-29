@@ -4,15 +4,42 @@ import {isAbsolute,resolve} from "node:path";
 
 export const studioStockroomPath="/api/admin/studio-stockroom";
 const escape=value=>String(value??"").replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[x]);
-const validFile=/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,110}\.(?:blend|png|txt|json)$/;
+const validFile=/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,110}\.(?:blend|png|txt|json|zip)$/;
 const castIds=["snow","man","rain","female","boy","spring"];
+const supportedLocationCategories=["care","education","retail","offices","lifestyle","media","mobility","construction"];
+function readLocations(raw){
+ const value=JSON.parse(raw);
+ if(value.schema!==1||value.scope!=="owner-studio-locations"||value.public!==false||value.selection!=="independent"||value.autoRenderApproved!==false)throw Error("Unsafe location library");
+ const slug=/^[a-z][a-z0-9-]{1,60}$/;
+ const text=(s,n=180)=>typeof s==="string"&&s.trim().length>0&&s.length<=n;
+ if(!value.categories||Object.keys(value.categories).length!==supportedLocationCategories.length||!supportedLocationCategories.every(c=>Object.hasOwn(value.categories,c)&&text(value.categories[c],60)))throw Error("Unexpected location categories");
+ if(!Array.isArray(value.files)||value.files.length<1||value.files.length>80||!Array.isArray(value.locations)||value.locations.length<1||value.locations.length>120)throw Error("Unexpected location entries");
+ const allowedFiles=new Set(),seen=new Set();
+ for(const f of value.files){
+  if(Object.keys(f).some(k=>!["file","sha256","bytes"].includes(k))||typeof f.file!=="string"||!f.file.endsWith(".blend")||!validFile.test(f.file)||!/^([a-f0-9]{64})$/.test(f.sha256)||!Number.isSafeInteger(f.bytes)||f.bytes<1||allowedFiles.has(f.file))throw Error("Invalid location file");
+  allowedFiles.add(f.file);
+ }
+ for(const l of value.locations){
+  if(Object.keys(l).some(k=>!["id","title","category","asset","cameras","lights","scene","collection","description"].includes(k))||!slug.test(l.id)||seen.has(l.id)||!text(l.title)||!supportedLocationCategories.includes(l.category)||!allowedFiles.has(l.asset)||!Array.isArray(l.cameras)||l.cameras.length!==2||!l.cameras.every(c=>text(c))||!Number.isSafeInteger(l.lights)||l.lights<1||l.lights>30||!(text(l.scene)||text(l.collection)))throw Error("Invalid location record");
+  seen.add(l.id);
+ }
+ const resourceKinds=["capture","decor","audio","edit"];
+ if(!value.resourceCategories||Object.keys(value.resourceCategories).length!==resourceKinds.length||!resourceKinds.every(k=>Object.hasOwn(value.resourceCategories,k)&&text(value.resourceCategories[k],60))||!Array.isArray(value.resources)||value.resources.length>20)throw Error("Invalid toolkit categories");
+ for(const f of value.resources){
+  if(Object.keys(f).some(k=>!["file","sha256","bytes","category","title","description"].includes(k))||!resourceKinds.includes(f.category)||!text(f.title)||!text(f.description)||typeof f.file!=="string"||!f.file.endsWith(".zip")||!validFile.test(f.file)||!/^([a-f0-9]{64})$/.test(f.sha256)||!Number.isSafeInteger(f.bytes)||f.bytes<1||allowedFiles.has(f.file))throw Error("Invalid toolkit file");
+  allowedFiles.add(f.file);
+ }
+ return {value,allowedFiles};
+}
 function readCatalog(raw,allowFull){
  const m=JSON.parse(raw);
- const expected=m.releaseChannel==="snow-only"?["snow"]:m.releaseChannel==="snow-karim"?["snow","man"]:allowFull&&m.releaseChannel==="complete"?castIds:[];
+ const releaseCast=new Map([["snow-only",["snow"]],["snow-karim",["snow","man"]],["spring-only",["spring"]],["snow-karim-spring",["snow","man","spring"]]]);
+ const expected=releaseCast.get(m.releaseChannel)??(allowFull&&m.releaseChannel==="complete"?castIds:[]);
  if(m.scope!=="owner-stockroom"||m.public!==false||!expected.length||!Array.isArray(m.characters)||m.characters.length!==expected.length||!expected.every((id,i)=>m.characters[i]?.id===id))throw Error("Unsafe stockroom catalog");
  const permitted=new Set();
  for(const a of m.characters){
   if(a.autoRenderApproved!==false||!Array.isArray(a.files)||!a.files.length||!Array.isArray(a.views)||!Array.isArray(a.outfits))throw Error("Stockroom entry incomplete");
+  if(a.cameraSlots!==undefined&&(!Array.isArray(a.cameraSlots)||a.cameraSlots.length!==8||!a.cameraSlots.every((v,i)=>v===i*45)))throw Error("Invalid embedded camera slots");
   const files=[...a.files,...a.views,...(a.details??[]),...(a.creditFiles??[])];
   for(const f of files){
    if(!validFile.test(f.file)||!/^([a-f0-9]{64})$/.test(f.sha256))throw Error("Unsafe catalog asset");
@@ -33,14 +60,15 @@ function html(m){
  '</div><p>المصدر والترخيص: <a rel="noreferrer" href="'+escape(a.source)+'">'+escape(a.license)+'</a>'+(a.creditFiles??[]).map(f=>' · <a href="'+link(f)+'">'+escape(f.label)+'</a>').join("")+'</p></article>').join("")+'</main></html>';
 }
 export function registerStudioStockroom(app,{requireAdmin,requireRole,route},{
- directory=process.env.STUDIO_OWNER_STOCKROOM_DIR,aliasDirectory=process.env.STUDIO_OWNER_STOCKROOM_ALIAS_DIR,allowFull=false
+ directory=process.env.STUDIO_OWNER_STOCKROOM_DIR,aliasDirectory=process.env.STUDIO_OWNER_STOCKROOM_ALIAS_DIR,locationDirectory=process.env.STUDIO_OWNER_LOCATION_DIR,allowFull=process.env.STUDIO_OWNER_ENABLE_FULL_CAST==="1"
 }={}){
- if(!directory)return false;
- if(!isAbsolute(directory)||aliasDirectory&&!isAbsolute(aliasDirectory))throw Error("Stockroom needs absolute release and alias directories");
- const root=resolve(directory);
+ if(!directory&&!locationDirectory)return false;
+ if([directory,aliasDirectory,locationDirectory].filter(Boolean).some(d=>!isAbsolute(d)))throw Error("Stockroom needs absolute release, aliases and location paths");
+ const root=directory?resolve(directory):null,locationRoot=locationDirectory?resolve(locationDirectory):null;
  const auth=[requireAdmin,requireRole("owner")];
  const headers=res=>res.set({"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"});
  const baseline=()=>readFile(resolve(root,"manifest.json"),"utf8").then(raw=>readCatalog(raw,allowFull));
+ const placeCatalog=()=>readFile(resolve(locationRoot,"locations.json"),"utf8").then(readLocations);
  const isName=value=>typeof value==="string"&&value.length>=1&&value.length<=60&&/^[\p{L}\p{M}\p{N}]+(?:[ .'-][\p{L}\p{M}\p{N}]+)*$/u.test(value);
  const catalog=async()=>{
   const result=await baseline();
@@ -51,11 +79,12 @@ export function registerStudioStockroom(app,{requireAdmin,requireRole,route},{
   result.m.canRename=Boolean(aliasDirectory);
   return result;
  };
- app.get(studioStockroomPath,...auth,route(async(_req,res)=>{headers(res); const {m}=await catalog();res.type("html").send(html(m));}));
- app.get(studioStockroomPath+"/manifest",...auth,route(async(_req,res)=>{headers(res);res.json((await catalog()).m);}));
+ app.get(studioStockroomPath,...auth,route(async(_req,res)=>{headers(res);if(!root)return res.sendStatus(404);const {m}=await catalog();res.type("html").send(html(m));}));
+ app.get(studioStockroomPath+"/manifest",...auth,route(async(_req,res)=>{headers(res);if(!root)return res.sendStatus(404);res.json((await catalog()).m);}));
+ app.get(studioStockroomPath+"/locations",...auth,route(async(_req,res)=>{headers(res);if(!locationRoot)return res.sendStatus(404);res.json((await placeCatalog()).value);}));
  app.patch(studioStockroomPath+"/character/:id",...auth,route(async(req,res)=>{
   headers(res);
-  if(!aliasDirectory)return res.sendStatus(404);
+  if(!aliasDirectory||!root)return res.sendStatus(404);
   if(!req.is("application/json"))return res.sendStatus(415);
   const id=req.params.id,a=(await baseline()).m.characters.find(x=>x.id===id);
   if(!a)return res.sendStatus(404);
@@ -69,9 +98,11 @@ export function registerStudioStockroom(app,{requireAdmin,requireRole,route},{
  app.get(studioStockroomPath+"/asset/:file",...auth,route(async(req,res)=>{
   headers(res);
   const f=req.params.file;
-  if(!validFile.test(f)||!(await baseline()).permitted.has(f))return res.sendStatus(404);
+  if(!validFile.test(f))return res.sendStatus(404);
+  const assetRoot=(root&&(await baseline()).permitted.has(f))?root:(locationRoot&&/\.(blend|zip)$/.test(f)&&(await placeCatalog()).allowedFiles.has(f))?locationRoot:null;
+  if(!assetRoot)return res.sendStatus(404);
   if(!/\.png$/.test(f))res.attachment(f);
-  await new Promise((done,fail)=>res.sendFile(f,{root,dotfiles:"deny",cacheControl:false},error=>error?fail(error):done()));
+  await new Promise((done,fail)=>res.sendFile(f,{root:assetRoot,dotfiles:"deny",cacheControl:false},error=>error?fail(error):done()));
  }));
  return true;
 }
