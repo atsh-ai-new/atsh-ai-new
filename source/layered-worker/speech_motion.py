@@ -57,13 +57,20 @@ def at(track,index,intensity=1):
     u=f/STEP
     return min(1.,max(0.,(track[j]*(1-u)+(track[j+1] if j+1<len(track) else 0.)*u)*intensity))
 
-def mouth_shape_at(lines,speaker,t):
+def mouth_shape_at(lines,speaker,t,automatic=None,opening=0):
     """Authored overrides on the audio-relative clock, never on the subtitle clock."""
     sample=round(t*16000)
     for line,start,end,_ in lines:
         if line["speakerId"]!=speaker or not start<=sample<end:continue
-        return next((cue["shape"] for cue in line.get("mouthCues",())
-                     if 16*cue["startMs"]<=sample-start<16*cue["endMs"]),None)
+        local=(sample-start)//16
+        manual=next((cue["shape"] for cue in line.get("mouthCues",())
+                     if cue["startMs"]<=local<cue["endMs"]),None)
+        if manual:return manual
+        proposed=next((cue["shape"] for cue in (automatic or {}).get(line["id"],())
+                       if cue["startMs"]<=local<cue["endMs"]),None)
+        # Non-dialect-specific models can mistake sustained vowels for lip
+        # closures. Keep the original aperture on very open/voiced frames.
+        return None if proposed=="closed" and opening>=.80 else proposed
     return None
 
 def mouth_overlay(im,opening,shape=None):

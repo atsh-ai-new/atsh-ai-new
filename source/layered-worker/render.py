@@ -1,5 +1,6 @@
 """CPU-only layered compositor. Artwork is prepared, never generated per frame."""
 from preview_cache import fingerprint
+from auto_mouth import ENGINE as AUTO_MOUTH_ENGINE, analyze as analyze_mouth
 import base64, hashlib, io, math, os, subprocess, tempfile, wave, array, sys
 from pathlib import Path
 from functools import lru_cache
@@ -387,7 +388,7 @@ def camera_focus(size,actors,dialogue):
     return (SLOTS[p["position"]]+rw*((l+r)/(2*art.width)-.5)/w,
             .87-rh/h*(1-(t+.26*(b-t))/art.height)+.08)
 
-def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache=None,scope=None,voice_keys=None):
+def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache=None,scope=None,voice_keys=None,auto_mouth=None):
     a=plan["animation"]; size=(resolution,round(resolution*16/9)) if plan["campaign"]["format"]=="9:16" else (round(resolution*16/9),resolution)
     if any(k%2 for k in size):raise ValueError("Invalid resolution")
     def cached_voice(line_id):
@@ -411,7 +412,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
         if cache and scope and all(voice_dependencies):
             # Only settings the renderer actually consumes outside the shot.
             settings={k:a.get(k) for k in ("cast","speechVolume","music","musicVolume","musicTrack","mouthIntensity","subtitles")}
-            key=fingerprint([size,FPS,scene,shot,voice_dependencies,settings])
+            key=fingerprint([size,FPS,scene,shot,voice_dependencies,settings,AUTO_MOUTH_ENGINE if auto_mouth else None])
             if cache.restore(scope,"video",key,out) and cache.restore(scope,"pcm",key,audio):
                 prepared.append((shot,scene,audio,out,None,key));continue
         audio,lines=audio_for_scene(shot,scene,cached_voice,folder,a["speechVolume"],a["music"],a["musicVolume"],a.get("musicTrack"))
@@ -431,7 +432,15 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
         box=(camera_window(size,distance,angle,camera_focus(size,actors,shot["dialogue"]) if distance=="close" else (.5,.5))
              if distance=="close" or angle!="front" or distance=="medium" and not medium else None)
         voice_tracks={l["id"]:aperture(v) for l,_,_,v in lines} if any(rig for _,_,rig in actors) else None
-        spoken_spans={}
+        spoken_spans={};automatic_shapes={};analysis_failed=False
+        if voice_tracks is not None and auto_mouth:
+            rigged={placement["characterId"] for placement,_,rig in actors if rig}
+            for line,_,_,samples in lines:
+                if cancelled():raise RuntimeError("cancelled")
+                if line["speakerId"] not in rigged:continue
+                cues=analyze_mouth(folder/(line["id"]+".wav"),len(samples),auto_mouth)
+                if cues is None:analysis_failed=True
+                else:automatic_shapes[line["id"]]=cues
         if voice_tracks is not None:
             for line,start,end,_ in lines:
                 span=phrase_span(voice_tracks[line["id"]],start,end)
@@ -456,7 +465,13 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                         height=min(h*p["size"],w*p["size"]*im.height/im.width);place(c,im,w*x,h*p["y"],height)
                 draw_props(False)
                 draw_contacts(c,contacts,t)
-                for p,pics,rig in actors:actor(c,p,pics,rig,speech_at(lines,p["characterId"],t,a["mouthIntensity"],voice_tracks if rig else None),t,scene["seconds"],len(actors),medium,grounded.get(p["characterId"]),hold_floor=bool(contacts) or bool(grounded) and len(actors)==2,explain_weight=phrase_weight(spoken_spans.get(p["characterId"]),t),mouth_shape=mouth_shape_at(lines,p["characterId"],t) if rig else None)
+                for p,pics,rig in actors:
+                    cid=p["characterId"]
+                    opening=speech_at(lines,cid,t,a["mouthIntensity"],voice_tracks if rig else None)
+                    shape=mouth_shape_at(lines,cid,t,automatic_shapes,opening) if rig else None
+                    actor(c,p,pics,rig,opening,t,scene["seconds"],len(actors),medium,grounded.get(cid),
+                          hold_floor=bool(contacts) or bool(grounded) and len(actors)==2,
+                          explain_weight=phrase_weight(spoken_spans.get(cid),t),mouth_shape=shape)
                 draw_props(True)
                 # Medium presentation framing, focused on faces and upper bodies.
                 if legacy_medium:
@@ -487,7 +502,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
             if proc.wait(timeout=90)!=0:raise RuntimeError("Encoder failed")
         finally:
             if proc.poll() is None:proc.kill();proc.wait()
-        if key and not cancelled():
+        if key and not cancelled() and not analysis_failed:
             cache.save(scope,"video",key,out)
             cache.save(scope,"pcm",key,audio)
         files.append(out);audio_files.append(audio)

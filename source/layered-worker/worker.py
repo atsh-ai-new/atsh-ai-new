@@ -3,6 +3,7 @@ import json, os, re, tempfile, threading, time, urllib.request, urllib.error, ur
 from pathlib import Path
 from render import render
 from preview_cache import PreviewCache
+from auto_mouth import executable as auto_mouth_executable
 KEY=re.compile(r"[a-f0-9]{64}")
 UUID=re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",re.I)
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -47,7 +48,7 @@ def process(api,job,cache=None):
             keys=job.get("previewVoiceKeys")
             valid=cache and isinstance(scope,str) and KEY.fullmatch(scope) and isinstance(keys,dict) and all(isinstance(v,str) and KEY.fullmatch(v) for v in keys.values())
             output=render(job["plan"],voice,Path(tmp),cancel.is_set,lambda s:status.update(stage=s),
-                          cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None)
+                          cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None,auto_mouth=auto_mouth_executable())
             if not cancel.is_set():api.call(result,output.read_bytes(),token,"video/mp4")
         print("Layered job finished",flush=True)
     except Exception as e:
