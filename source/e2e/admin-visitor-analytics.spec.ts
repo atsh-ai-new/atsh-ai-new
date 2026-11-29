@@ -32,7 +32,7 @@ test("owner journey displays assistant milestones before generic result formatti
  await expect(page.locator(".admin-stat").filter({hasText:"زوار اليوم"}).locator("strong")).toHaveText("8");
  await page.getByRole("button",{name:/زائر 949bd974/}).click();
  const section=page.getByRole("heading",{name:"رحلة الزائر 949bd974"}).locator("..");
- await expect(section.getByText(/آخر خطوة مرصودة:/)).toContainText("عرض المساعد ردًّا إرشاديًا بدل GPT");
+ await expect(section.getByText("آخر خطوة مرصودة:",{exact:true}).locator("..")).toContainText("عرض المساعد ردًّا إرشاديًا بدل GPT");
  expect(detailRequested).toBe(true);
  for(const label of ["فتح المساعد","أرسل رسالة للمساعد","تلقى ردًّا من GPT","تلقى ردًّا محفوظًا","عرض المساعد ردًّا إرشاديًا بدل GPT","فحص توفر الدومين · الخادم ردّ بنجاح","تكوين الطلب · خطأ اتصال","نتيجة إجراء"]){
   await expect(section.getByText(label,{exact:true})).toHaveCount(1);
