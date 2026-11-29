@@ -1593,7 +1593,7 @@ app.patch("/api/admin/team/:id",requireAdmin,requirePermission("team"),requireRo
   const client=await pool.connect();try{await client.query("BEGIN");const before=await client.query("SELECT * FROM team_members WHERE id=$1 FOR UPDATE",[req.params.id]);if(!before.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Team member not found"});}
     const map={displayName:"display_name",role:"role",isActive:"is_active",password:"password_hash",permissions:"permission_overrides"},values=[],sets=[];
     const updates={...parsed.data};
-    if(updates.permissions||updates.role)updates.permissions=updatePermissionOverrides(before.rows[0].role,before.rows[0].permission_overrides,updates.permissions);
+    if(updates.permissions||updates.role)updates.permissions=updatePermissionOverrides(before.rows[0].role,before.rows[0].permission_overrides,updates.permissions,updates.role);
     for(const [key,value] of Object.entries(updates)){values.push(key==="password"?await bcrypt.hash(value,12):key==="permissions"?JSON.stringify(value):value);sets.push(map[key]+"=$"+values.length);}
     values.push(req.params.id);const saved=await client.query("UPDATE team_members SET "+sets.join(",")+",updated_at=now() WHERE id=$"+values.length+" RETURNING id,email,display_name,role,is_active,permission_overrides,created_at,updated_at",values);
     await auditChange(client,req.admin.email,"team_member.updated","team_member",req.params.id,safeTeamAuditRecord(before.rows[0]),saved.rows[0]);await client.query("COMMIT");res.json({member:teamMemberView(saved.rows[0])});

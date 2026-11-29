@@ -47,4 +47,6 @@ test("editing unrelated grants freezes the previous Studio decision, and a Studi
  assert.equal(effectivePermissions("viewer",disabled).content,true);
  assert.equal(effectivePermissions("viewer",disabled).studio,false);
  assert.equal(effectivePermissions("viewer",updatePermissionOverrides("viewer",null,{content:true})).studio,false);
+ assert.deepEqual(updatePermissionOverrides("viewer",{team:true},{}),{team:true});
+ assert.deepEqual(updatePermissionOverrides("editor",null,undefined,"viewer"),{studio:true});
 });

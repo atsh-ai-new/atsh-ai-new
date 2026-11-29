@@ -21,6 +21,11 @@ export function hasPermission(role, permissions, key) {
 
 // Persist the existing Studio grant when an owner edits old records. Subsequent
 // changes to publishing or assistant rights must not silently grant or revoke Studio.
-export function updatePermissionOverrides(role, previous, patch) {
-  return { ...previous, studio: effectivePermissions(role, previous).studio, ...patch };
+export function updatePermissionOverrides(role, previous, patch, nextRole = role) {
+  const next = { ...previous, ...patch };
+  const before = effectivePermissions(role, previous).studio;
+  if (typeof next.studio !== "boolean" && before !== effectivePermissions(nextRole, next).studio) {
+    next.studio = before;
+  }
+  return next;
 }
