@@ -61,7 +61,8 @@ def process(api,job,cache=None,cinema=None,godot_motion=None,godot_pilot=False):
                 raise ValueError("ordinary worker cannot render cinema")
             else:
                 output=render(job["plan"],voice,Path(tmp),cancel.is_set,lambda s:status.update(stage=s),
-                              cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None,auto_mouth=auto_mouth_executable(),godot_motion=godot_motion,require_godot=godot_pilot)
+                              cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None,auto_mouth=auto_mouth_executable(),godot_motion=godot_motion,require_godot=godot_pilot,
+                              gentle_godot_lips=godot_pilot and os.environ.get("STUDIO_GODOT_GENTLE_LIPS")=="1")
             if not cancel.is_set():
                 api.call(result,output.read_bytes(),token,"video/mp4")
                 if godot_pilot:print("Native Godot pilot composited and accepted",flush=True)

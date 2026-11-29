@@ -8,6 +8,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from PIL import Image,ImageDraw
+from godot_depth_motion import prepare_depth
 
 VERSION="godot-joint-motion-v1"
 _PROJECT=Path(__file__).resolve().parent/"godot"
@@ -43,6 +44,8 @@ class JointArm:
     rest_elbow: tuple
     shoulder: tuple
     poses: tuple
+    part: str="right-arm"
+    depth_only: bool=False
 
     def image(self, frame):
         p=self.poses[frame]
@@ -68,13 +71,22 @@ class GodotAssist:
         self.registry=json.loads(registry.read_text())
         if not isinstance(self.registry,dict) or len(self.registry)>32:raise ValueError("invalid Godot rig registry")
         for key,cal in self.registry.items():
-            if len(key)!=64 or not all(i in "0123456789abcdef" for i in key) or not isinstance(cal,dict) or set(cal)!={"elbow"}:
+            if len(key)!=64 or not all(i in "0123456789abcdef" for i in key) or not isinstance(cal,dict) or set(cal) not in ({"elbow"},{"elbow","depth"}):
                 raise ValueError("invalid registered Godot arm")
             _pair(cal["elbow"],1)
+            if "depth" in cal:
+                depth=cal["depth"]
+                if not isinstance(depth,dict) or set(depth)!={"leftArm","head","faceX","leftElbow","leftWrist","rightWrist","heldArm"} or depth["heldArm"] not in ("none","left-arm","right-arm"):
+                    raise ValueError("invalid depth arm calibration")
+                for name in ("leftArm","head"):
+                    value=depth[name]
+                    if not isinstance(value,str) or len(value)!=64 or any(i not in "0123456789abcdef" for i in value):
+                        raise ValueError("invalid pinned depth companion layer")
+                for name in ("faceX","leftElbow","leftWrist","rightWrist"):_pair(depth[name],1)
         binary_hash=_sha_file(self.runtime)
         if expected_sha256 is not None and binary_hash != expected_sha256:
             raise ValueError("incorrect trusted Godot binary hash")
-        self.cache_version=[VERSION,binary_hash,_sha_file(registry),_sha_file(_PROJECT/"project.godot"),_sha_file(_PROJECT/"sample_joints.gd"),_sha_file(__file__)]
+        self.cache_version=[VERSION,binary_hash,_sha_file(registry),_sha_file(_PROJECT/"project.godot"),_sha_file(_PROJECT/"sample_joints.gd"),_sha_file(__file__),_sha_file(Path(__file__).with_name("godot_depth_motion.py"))]
 
     def sample(self, coords, authored, folder, cancelled):
         if cancelled():raise RuntimeError("cancelled")
@@ -110,12 +122,14 @@ class GodotAssist:
             out.append(Pose(x[0],x[1],x[2],tuple(x[3]),tuple(x[4]),tuple(tuple(p) for p in x[5:])))
         return tuple(out)
 
-    def prepare(self, art, head, size, authored_pose, folder, cancelled):
+    def prepare(self, art, head, size, authored_pose, folder, cancelled, left_art=None, spoken_until=None):
         if not art or not head:return None
         arm,px,py=art; _,hx,hy=head
         key=digest_atlas(arm,(px,py))
         cal=self.registry.get(key)
         if cal is None:return None
+        if "depth" in cal:
+            return prepare_depth(self,cal["depth"],cal["elbow"],art,left_art,head,size,authored_pose,folder,cancelled,digest_atlas,spoken_until)
         w,h=size
         shoulder=(px*w,py*h)
         elbow=tuple(p*n for p,n in zip(cal["elbow"],size))
