@@ -49,11 +49,11 @@ export function layeredInput(plan){
 }
 export const layeredCancelSQL="UPDATE content_studio_drafts SET status='reviewed',updated_at=now(),production_plan=(production_plan-'_jobToken'-'_jobProgress'-'_rendererJobId'-'_cancelRequested')||jsonb_build_object('_productionError','character_cancelled') WHERE id=$1 AND status='generating' AND production_plan->>'_jobProgress' IN ('layered_queued','layered_running','layered_voices','layered_rendering') RETURNING id";
 export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange}){
- let lastSeen=0,lastCacheSeen=0;
+ let lastSeen=0,lastCacheSeen=0,lastMouthCuesSeen=0;
  const base="/api/admin/content-studio",api="/api/integrations/layered-worker";
  const limit=()=>rateLimit({windowMs:60000,limit:40,standardHeaders:"draft-8",legacyHeaders:false});
  const authenticate=(req,res,next)=>{if(!layeredConfigured()||!layeredAuthorized(req.get("authorization")))return res.status(401).end();lastSeen=Date.now();next();};
- app.get(base+"/layered/status",...auth,route(async(_req,res)=>res.set("Cache-Control","no-store").json({configured:layeredConfigured(),online:layeredConfigured()&&Date.now()-lastSeen<90000,shotCache:Date.now()-lastCacheSeen<90000})));
+ app.get(base+"/layered/status",...auth,route(async(_req,res)=>res.set("Cache-Control","no-store").json({configured:layeredConfigured(),online:layeredConfigured()&&Date.now()-lastSeen<90000,shotCache:Date.now()-lastCacheSeen<90000,mouthCues:Date.now()-lastMouthCuesSeen<90000})));
  app.post(base+"/:id/layered",...auth,limit(),route(async(req,res)=>{
   if(!uuid.test(req.params.id))return res.status(404).end();
   if(!layeredConfigured())return res.status(503).json({error:"محرك الأنيميشن على السيرفر غير مهيأ."});
@@ -62,7 +62,9 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
    await c.query("BEGIN");
    const q=await c.query("SELECT status,production_plan FROM content_studio_drafts WHERE id=$1 FOR UPDATE",[req.params.id]);
    if(!q.rowCount||q.rows[0].status!=="reviewed"){await c.query("ROLLBACK");return res.status(409).json({error:"احفظ واعتمد المشروع أولًا."});}
-   try{layeredInput(q.rows[0].production_plan);}catch(e){await c.query("ROLLBACK");return res.status(400).json({error:e.message});}
+   try{const plan=layeredInput(q.rows[0].production_plan);
+    if(Date.now()-lastMouthCuesSeen>=90000&&plan.animation.shots.some(s=>s.dialogue.some(l=>l.mouthCues?.length)))throw Error("محرك الإخراج المتصل لا يدعم ضبط أشكال الفم بعد.");
+   }catch(e){await c.query("ROLLBACK");return res.status(400).json({error:e.message});}
    await c.query("UPDATE content_studio_drafts SET status='generating',updated_at=now(),updated_by=$2,production_plan=(production_plan-'_jobToken'-'_jobProgress'-'_rendererJobId'-'_cancelRequested'-'_productionError')||jsonb_build_object('_jobProgress','layered_queued') WHERE id=$1",[req.params.id,req.admin.email]);
    await auditChange(c,req.admin.email,"content_studio.layered_queued","content_studio_draft",req.params.id,{status:"reviewed"},{status:"generating"});
    await c.query("COMMIT");res.status(202).json({status:"generating",progress:"layered_queued"});
@@ -70,10 +72,11 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
  }));
  app.post(api+"/claim",limit(),authenticate,route(async(req,res)=>{
   const supportsShotCache=req.body?.shotCache===true;
-  lastCacheSeen=supportsShotCache?Date.now():0;
+  if(supportsShotCache)lastCacheSeen=Date.now();
+  if(req.body?.mouthCues===true)lastMouthCuesSeen=Date.now();
   const token=randomBytes(32).toString("hex");
-  const q=await pool.query(`WITH pending AS (SELECT id FROM content_studio_drafts WHERE status='generating' AND production_plan->>'_jobProgress'='layered_queued' AND updated_at>=now()-make_interval(mins => $2::integer) ORDER BY updated_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
-  UPDATE content_studio_drafts d SET updated_at=now(),production_plan=d.production_plan||jsonb_build_object('_jobProgress','layered_running','_jobToken',$1::text) FROM pending WHERE d.id=pending.id RETURNING d.id,d.production_plan,d.updated_by`,[digest(token),contentVideoTimeoutMinutes()]);
+  const q=await pool.query(`WITH pending AS (SELECT id FROM content_studio_drafts WHERE status='generating' AND production_plan->>'_jobProgress'='layered_queued' AND ($3::boolean OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(production_plan->'animation'->'shots','[]'::jsonb)) AS shot(value), LATERAL jsonb_array_elements(COALESCE(shot.value->'dialogue','[]'::jsonb)) AS line(value) WHERE jsonb_array_length(COALESCE(line.value->'mouthCues','[]'::jsonb))>0)) AND updated_at>=now()-make_interval(mins => $2::integer) ORDER BY updated_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
+  UPDATE content_studio_drafts d SET updated_at=now(),production_plan=d.production_plan||jsonb_build_object('_jobProgress','layered_running','_jobToken',$1::text) FROM pending WHERE d.id=pending.id RETURNING d.id,d.production_plan,d.updated_by`,[digest(token),contentVideoTimeoutMinutes(),req.body?.mouthCues===true]);
   res.set("Cache-Control","no-store");if(!q.rowCount)return res.status(204).end();
   const { _jobToken,_jobProgress,...plan}=q.rows[0].production_plan;
   const row=q.rows[0];
@@ -84,6 +87,8 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
  }));
  app.post(api+"/heartbeat",limit(),authenticate,route(async(req,res)=>{
   const {id,jobToken,stage}=req.body||{};
+  if(req.body?.mouthCues===true)lastMouthCuesSeen=Date.now();
+  if(req.body?.shotCache===true)lastCacheSeen=Date.now();
   if(typeof id!=="string"||!uuid.test(id)||!key.test(jobToken||"")||!["layered_running","layered_voices","layered_rendering"].includes(stage))return res.status(400).end();
   const q=await pool.query("UPDATE content_studio_drafts SET updated_at=now(),production_plan=production_plan||jsonb_build_object('_jobProgress',$3::text) WHERE id=$1 AND status='generating' AND production_plan->>'_jobProgress' IN ('layered_running','layered_voices','layered_rendering') AND production_plan->>'_jobToken'=$2 RETURNING id",[id,digest(jobToken),stage]);
   res.status(q.rowCount?204:409).end();

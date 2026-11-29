@@ -19,7 +19,9 @@ const effectSource=z.discriminatedUnion("kind",[
 const sceneEffect=audioSnapshot.extend({autoSource:effectSource.optional()});
 const character=z.object({id,name:z.string().trim().min(1).max(30),skin:color,shirt:color,hairColor:color,hair:z.enum(["short","long","bald"]),glasses:z.boolean(),beard:z.boolean(),voice,artwork:snapshot.optional()}).strict();
 const placement=z.object({characterId:id,position:z.enum(["left","center-left","center","center-right","right"]),expression:z.enum(["neutral","happy","curious","serious"]),gesture:z.enum(["idle","wave","point","explain"]),outfitId:z.string().uuid().optional(),walkDirection:z.enum(["right","left","front","back"]).optional(),pose:z.enum(["sit","stand","walk"]).optional(),action:z.enum(["stand","walk","sit","stairs-up","stairs-down","enter","exit","eat","think","tablet"]).optional()}).strict();
-const line=z.object({id,speakerId:id,text:z.string().trim().min(1).max(180),pronunciation:z.string().max(180),performance:voicePerformanceSchema.optional(),start:z.number().min(0).max(8)}).strict();
+const mouthCue=z.object({startMs:z.number().int().min(0).max(8000),endMs:z.number().int().min(40).max(8000),shape:z.enum(["closed","round","spread"])}).strict();
+export const mouthCuesSchema=z.array(mouthCue).max(18).refine(cues=>cues.every((c,i)=>c.endMs-c.startMs>=40&&(!i||c.startMs>=cues[i-1].endMs)),"أشكال الفم لازم تكون مرتبة، من غير تداخل، وكل واحدة 40 مللي ثانية على الأقل.");
+const line=z.object({id,speakerId:id,text:z.string().trim().min(1).max(180),pronunciation:z.string().max(180),performance:voicePerformanceSchema.optional(),mouthCues:mouthCuesSchema.optional(),start:z.number().min(0).max(8)}).strict();
 export const characterAnimationSchema=z.object({version:z.literal(1),mode:z.literal("cartoon"),renderer:z.literal("layers-v1").optional(),performancePolicy:performancePolicySchema.optional(),cast:z.array(character).min(1).max(4),shots:z.array(z.object({sceneIndex:z.number().int().min(0).max(3),background:z.enum(["studio","office","technology"]),placements:z.array(placement).min(1).max(4),dialogue:z.array(line).min(1).max(4),artwork:sceneArt.optional(),props:z.array(propArt).max(2).optional(),effect:sceneEffect.optional(),screenTexts:z.array(z.object({text:z.string().trim().min(1).max(90),start:z.number().min(0).max(8),end:z.number().min(0).max(8),position:z.enum(["top","middle","bottom"])}).strict()).max(3).optional()}).strict()).min(1).max(4),subtitles:z.boolean(),music:z.boolean(),musicTrack:audioSnapshot.optional(),musicVolume:z.number().min(0).max(.3),speechVolume:z.number().min(.5).max(1.5),mouthIntensity:z.number().min(.5).max(1.5)}).strict();
 export function refineCharacterPlan(plan,ctx){
   const a=plan.animation;if(!a)return;
@@ -39,7 +41,16 @@ export function refineCharacterPlan(plan,ctx){
       :!present.has(source.characterId)||!a.cast.some(c=>c.id===source.characterId&&c.artwork?.id===source.assetId))))fail("مصدر مؤثر المشهد التلقائي مش ظاهر.",["shots",s.sceneIndex,"effect"]);
     if(s.screenTexts?.some(t=>t.end<=t.start||t.end>scene.seconds))fail("راجع بداية ونهاية النص الظاهر على الشاشة.");
     const starts=new Set();
-    for(const l of s.dialogue){total++;if(lines.has(l.id)||!present.has(l.speakerId)||l.start>=scene.seconds-.1||starts.has(l.start)||/[A-Za-z]/.test(l.pronunciation||l.text))fail("تأكد من المتكلم ووقت البداية والنطق العربي لكل جملة.");lines.add(l.id);starts.add(l.start);}
+    for(const l of s.dialogue){total++;if(lines.has(l.id)||!present.has(l.speakerId)||l.start>=scene.seconds-.1||starts.has(l.start)||/[A-Za-z]/.test(l.pronunciation||l.text))fail("تأكد من المتكلم ووقت البداية والنطق العربي لكل جملة.");lines.add(l.id);starts.add(l.start);
+      if(l.mouthCues?.length){
+       const placement=s.placements.find(p=>p.characterId===l.speakerId);
+       const snapshot=a.cast.find(c=>c.id===l.speakerId)?.artwork;
+       const art=placement?.outfitId?snapshot?.outfits?.find(o=>o.id===placement.outfitId):snapshot;
+       if(a.renderer!=="layers-v1"||s.artwork?.mode==="full"||!art?.rig||["eat","enter","exit","think","tablet"].includes(placement?.action||""))
+        fail("ضبط الشفايف يحتاج بطل بطبقات وجه في وضعية تدعم التحريك.");
+       if(l.mouthCues.at(-1).endMs>Math.round((scene.seconds-l.start)*1000))fail("شكل فم يمتد خارج وقت اللقطة.");
+      }
+    }
   }
   if(total>12)fail("الحد الأقصى 12 جملة.");
 }

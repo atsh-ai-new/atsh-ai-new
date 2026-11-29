@@ -51,6 +51,10 @@ class PreviewCacheTest(unittest.TestCase):
                 for i in (0,2):
                     self.assertEqual(current[2][0][i],cold[2][0][i])
                     self.assertEqual(current[2][1][i],cold[2][1][i])
+            q["animation"]["shots"][1]["dialogue"][0]["mouthCues"]=[dict(shape="closed",startMs=40,endMs=160)]
+            cues=go(q)
+            self.assertEqual(cues[:2],([],["scene-1"]))
+            self.assertEqual(cues[2][1],pron[2][1])
             self.assertEqual(go(q,fingerprint("project-owner-2"))[:2],cold[:2])
 
     def test_byte_budget_and_expiry(self):

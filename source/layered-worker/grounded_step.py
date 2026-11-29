@@ -157,7 +157,7 @@ class Step:
         # The supporting foot is fixed for the entire shot. The moving foot
         # stays at its target after touchdown; neither foot is driven by body sway.
         return (hip_x,hip_y),feet
-    def frame(self,t,amp):
+    def frame(self,t,amp,mouth_shape=None):
         c=Image.new("RGBA",self.size);pelvis,feet=self.pose(t)
         for i,leg in enumerate(self.legs):leg.draw(c,pelvis,feet[i])
         move=(round(pelvis[0]),round(pelvis[1]))
@@ -165,7 +165,7 @@ class Step:
             if p not in self.rig or p=="mouth-open" and amp<.065 or p=="eyes-closed" and not .25<t%4.2<.34:continue
             im,x,y=self.rig[p]
             if p=="mouth-open":
-                im=mouth_overlay(im,amp)
+                im=mouth_overlay(im,amp,mouth_shape)
                 if im is None:continue
             arm=(keys(t,REACTION_KEYS[self.reaction][1]) if self.reaction
                  else keys(t/self.tempo,[(0,0),(.43,-1.4),(.88,2.5),(1.44,0)]))

@@ -24,7 +24,7 @@ class API:
 def process(api,job,cache=None):
     id,token=job["id"],job["jobToken"]
     if not UUID.fullmatch(id) or not KEY.fullmatch(token):raise ValueError("Invalid job")
-    status={"stage":"layered_running"};stop=threading.Event();cancel=threading.Event()
+    status={"stage":"layered_running","mouthCues":True,"shotCache":True};stop=threading.Event();cancel=threading.Event()
     common={"id":id,"jobToken":token};prefix="/api/integrations/layered-worker/"
     def heartbeat():
         last=time.monotonic()
@@ -64,7 +64,7 @@ def main():
             try:
                 try:cache.prune()
                 except OSError:pass
-                status,b=api.call("/api/integrations/layered-worker/claim",{"shotCache":True})
+                status,b=api.call("/api/integrations/layered-worker/claim",{"shotCache":True,"mouthCues":True})
                 if status==200:process(api,json.loads(b),cache)
             except urllib.error.HTTPError as e:
                 print("HTTP",e.code,flush=True)

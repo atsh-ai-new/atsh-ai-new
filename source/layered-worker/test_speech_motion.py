@@ -1,7 +1,7 @@
 import math,unittest
 from array import array
 from PIL import Image,ImageDraw
-from speech_motion import aperture,at,mouth_overlay,phrase_span,phrase_weight
+from speech_motion import aperture,at,mouth_overlay,mouth_shape_at,phrase_span,phrase_weight
 from render import rig_frame,speech_at
 def signal():
     data=array("h")
@@ -50,6 +50,27 @@ class SpeechMotion(unittest.TestCase):
         t=.95
         active=rig_frame(rig,size,t,"stand","explain",.8,phrase_weight([span],t))
         self.assertNotEqual(active.tobytes(),rig_frame(rig,size,t,"stand","idle",.8).tobytes())
+    def test_authored_shapes_are_speaker_and_audio_relative(self):
+        line={"id":"a","speakerId":"n","mouthCues":[{"shape":"closed","startMs":80,"endMs":160},{"shape":"round","startMs":160,"endMs":340}]}
+        rows=[(line,8000,11200,signal())]
+        self.assertIsNone(mouth_shape_at(rows,"n",.5799))
+        self.assertEqual(mouth_shape_at(rows,"n",.58),"closed")
+        self.assertEqual(mouth_shape_at(rows,"n",.66),"round")
+        self.assertIsNone(mouth_shape_at(rows,"other",.66))
+        self.assertIsNone(mouth_shape_at(rows,"n",.7))
+    def test_round_and_spread_keep_artwork_bounds_but_alter_lip_width(self):
+        im=Image.new("RGBA",(210,390))
+        d=ImageDraw.Draw(im)
+        d.rectangle((88,133,120,160),fill="#ab7962")
+        d.ellipse((93,139,115,154),fill="#411a1a")
+        shapes=[mouth_overlay(im,1,s) for s in ("round",None,"spread")]
+        self.assertTrue(all(x.getbbox()==im.getbbox() for x in shapes))
+        def width(x):
+            return sum(x.getpixel((i,146))[0]<105 for i in range(88,121))
+        self.assertLess(width(shapes[0]),width(shapes[1]))
+        self.assertLess(width(shapes[1]),width(shapes[2]))
+        self.assertIsNone(mouth_overlay(im,1,"closed"))
+        self.assertIsNone(mouth_overlay(im,0,"round"))
     def test_mutates_aperture_not_registration(self):
         im=Image.new("RGBA",(210,390))
         d=ImageDraw.Draw(im)
