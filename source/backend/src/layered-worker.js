@@ -55,7 +55,11 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
  const base="/api/admin/content-studio",api="/api/integrations/layered-worker";
  const limit=()=>rateLimit({windowMs:60000,limit:40,standardHeaders:"draft-8",legacyHeaders:false});
  const authenticate=(req,res,next)=>{if(!layeredConfigured()||!layeredAuthorized(req.get("authorization")))return res.status(401).end();lastSeen=Date.now();next();};
- app.get(base+"/layered/status",...auth,route(async(_req,res)=>res.set("Cache-Control","no-store").json({configured:layeredConfigured(),online:layeredConfigured()&&Date.now()-lastSeen<90000,shotCache:Date.now()-lastCacheSeen<90000,mouthCues:Date.now()-lastMouthCuesSeen<90000})));
+ app.get(base+"/layered/status",...auth,route(async(req,res)=>{
+  const found=req.admin.role==="owner"?studioCinemaConfig():null;
+  const cinemaPilot=found?{id:found.id,online:lastCinemaManifest===found.manifest&&Date.now()-cinemaSeenAt<90000}:null;
+  res.set("Cache-Control","no-store").json({configured:layeredConfigured(),online:layeredConfigured()&&Date.now()-lastSeen<90000,shotCache:Date.now()-lastCacheSeen<90000,mouthCues:Date.now()-lastMouthCuesSeen<90000,...(cinemaPilot?{cinemaPilot}:{})});
+ }));
  app.post(base+"/:id/layered",...auth,limit(),route(async(req,res)=>{
   if(!uuid.test(req.params.id))return res.status(404).end();
   const protectedDraft=studioCinemaProtectedDraftId()===req.params.id.toLowerCase();
