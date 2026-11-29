@@ -57,6 +57,15 @@ def at(track,index,intensity=1):
     u=f/STEP
     return min(1.,max(0.,(track[j]*(1-u)+(track[j+1] if j+1<len(track) else 0.)*u)*intensity))
 
+def gentle_mouth_aperture(current,previous,following,closure=False):
+    """Ease a presented 25 fps aperture without shifting phonemes or silence."""
+    if closure:return 0.
+    if current<.065:return current
+    # Centered one-frame kernel: neighboring values smooth the visible jaw
+    # but never anticipate speech, make a silent frame active, or move a cue.
+    blended=.22*previous+.56*current+.22*following
+    return max(.065,min(1.,blended*.84))
+
 def mouth_shape_at(lines,speaker,t,automatic=None,opening=0,frame_seconds=0):
     """Authored overrides on the audio-relative clock, never on the subtitle clock."""
     sample=round(t*16000)

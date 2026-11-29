@@ -6,7 +6,7 @@ from pathlib import Path
 from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from grounded_step import direction, named_cue, slow_cue, reaction_cue, Step
-from speech_motion import aperture, at as aperture_at, mouth_overlay, mouth_shape_at, phrase_span, phrase_weight, speech_beats, delivery_pose, PERFORMANCE_ENGINE
+from speech_motion import aperture, at as aperture_at, mouth_overlay, mouth_shape_at, gentle_mouth_aperture, phrase_span, phrase_weight, speech_beats, delivery_pose, PERFORMANCE_ENGINE
 FPS=25
 WORKSHOP_WIDE_ID="94090b4f-e7fa-4e71-85f8-0ae76861c763"
 CONTACT_PLATES={WORKSHOP_WIDE_ID:"16:9",
@@ -147,10 +147,12 @@ def rig_frame(rig,size,t,action,gesture,amp,explain_weight=1.,mouth_shape=None,s
     if gesture=="explain" and action=="stand" and spoken_pose is not None:
         angles.update(zip(("left-arm","right-arm","head"),spoken_pose))
     joint_index=min(len(joint_arm.poses)-1,max(0,round(t*FPS))) if joint_arm is not None else None
-    if joint_index is not None:angles["head"]=joint_arm.poses[joint_index].head
+    if joint_index is not None:
+        angles["head"]=joint_arm.poses[joint_index].head
+        if joint_arm.depth_only:angles.update({"right-arm":0,"left-arm":0})
     for part in ["left-leg","right-leg","left-arm","torso","right-arm","head","eyes-closed","mouth-open"]:
         if part not in rig:continue
-        if part=="right-arm" and joint_index is not None:
+        if joint_index is not None and part==joint_arm.part:
             c.alpha_composite(joint_arm.image(joint_index));continue
         if part=="mouth-open" and amp<.065:continue
         if part=="eyes-closed" and t%4.2>.12:continue
@@ -394,7 +396,7 @@ def camera_focus(size,actors,dialogue):
     return (SLOTS[p["position"]]+rw*((l+r)/(2*art.width)-.5)/w,
             .87-rh/h*(1-(t+.26*(b-t))/art.height)+.08)
 
-def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache=None,scope=None,voice_keys=None,auto_mouth=None,godot_motion=None,require_godot=False):
+def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache=None,scope=None,voice_keys=None,auto_mouth=None,godot_motion=None,require_godot=False,gentle_godot_lips=False):
     if require_godot:
         if godot_motion is None:raise RuntimeError("Godot pilot worker is not configured")
         # An acceptance result must be a fresh native render, not an old shot cache hit.
@@ -477,10 +479,12 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                 try:
                     dims=actor_dimensions(size,pics["stand"],len(actors),medium)
                     poses=[delivery_pose(performance_beats[cid],f/FPS) for f in range(scene["seconds"]*FPS)]
-                    arm=godot_motion.prepare(rig.get("right-arm"),rig.get("head"),dims,poses,folder,cancelled)
+                    arm=godot_motion.prepare(rig.get("right-arm"),rig.get("head"),dims,poses,folder,cancelled,left_art=rig.get("left-arm"),
+                      spoken_until=max((end for _,end in spoken_spans.get(cid,[])),default=None))
                     if arm:
                         joint_arms[cid]=arm
-                        native_used=native_used or any(abs(pose.forearm-pose.shoulder)>.05 for pose in arm.poses)
+                        if arm.part is None:analysis_failed=True
+                        native_used=native_used or (arm.part is not None and any(abs(pose.forearm-pose.shoulder)>.05 for pose in arm.poses))
                 except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
                     analysis_failed=True
         props=[(p,img(p["image"]),img(p["stateImage"]) if p.get("stateImage") else None) for p in shot.get("props",[])]
@@ -504,6 +508,15 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                     cid=p["characterId"]
                     opening=speech_at(lines,cid,t,a["mouthIntensity"],voice_tracks if rig else None)
                     shape=mouth_shape_at(lines,cid,t,automatic_shapes,opening,frame_seconds=1/FPS) if rig else None
+                    if gentle_godot_lips and require_godot and cid in joint_arms:
+                        def adjacent(other):
+                            amp=speech_at(lines,cid,other,a["mouthIntensity"],voice_tracks)
+                            other_shape=mouth_shape_at(lines,cid,other,automatic_shapes,amp,frame_seconds=1/FPS)
+                            return 0. if other_shape=="closed" else amp
+                        # Shape/closure was decided from the unmodified
+                        # envelope. Only open/close amplitude is softened.
+                        opening=gentle_mouth_aperture(opening,adjacent((frame-1)/FPS),
+                                                     adjacent((frame+1)/FPS),shape=="closed")
                     actor(c,p,pics,rig,opening,t,scene["seconds"],len(actors),medium,grounded.get(cid),
                           hold_floor=bool(contacts) or bool(grounded) and len(actors)==2,
                           explain_weight=phrase_weight(spoken_spans.get(cid),t),mouth_shape=shape,
