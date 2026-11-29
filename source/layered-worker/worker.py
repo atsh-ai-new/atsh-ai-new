@@ -2,6 +2,7 @@
 import json, os, re, tempfile, threading, time, urllib.request, urllib.error, urllib.parse
 from pathlib import Path
 from render import render
+from preview_cache import PreviewCache
 KEY=re.compile(r"[a-f0-9]{64}")
 UUID=re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",re.I)
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -20,7 +21,7 @@ class API:
             b=r.read(limit+1)
             if len(b)>limit:raise ValueError("Response too large")
             return r.status,b
-def process(api,job):
+def process(api,job,cache=None):
     id,token=job["id"],job["jobToken"]
     if not UUID.fullmatch(id) or not KEY.fullmatch(token):raise ValueError("Invalid job")
     status={"stage":"layered_running"};stop=threading.Event();cancel=threading.Event()
@@ -42,7 +43,11 @@ def process(api,job):
         return b
     try:
         with tempfile.TemporaryDirectory(prefix="atsh-layered-") as tmp:
-            output=render(job["plan"],voice,Path(tmp),cancel.is_set,lambda s:status.update(stage=s))
+            scope=job.get("previewCacheScope")
+            keys=job.get("previewVoiceKeys")
+            valid=cache and isinstance(scope,str) and KEY.fullmatch(scope) and isinstance(keys,dict) and all(isinstance(v,str) and KEY.fullmatch(v) for v in keys.values())
+            output=render(job["plan"],voice,Path(tmp),cancel.is_set,lambda s:status.update(stage=s),
+                          cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None)
             if not cancel.is_set():api.call(result,output.read_bytes(),token,"video/mp4")
         print("Layered job finished",flush=True)
     except Exception as e:
@@ -53,13 +58,17 @@ def process(api,job):
     finally:stop.set();thread.join(timeout=45)
 def main():
     api=API(os.environ["ATSH_API_URL"],os.environ.pop("LAYERED_WORKER_TOKEN"))
-    while True:
-        try:
-            status,b=api.call("/api/integrations/layered-worker/claim")
-            if status==200:process(api,json.loads(b))
-        except urllib.error.HTTPError as e:
-            print("HTTP",e.code,flush=True)
-            if e.code==401:raise
-        except Exception as e:print("Worker error",type(e).__name__,flush=True)
-        time.sleep(10)
+    with tempfile.TemporaryDirectory(prefix="atsh-preview-cache-") as root:
+        cache=PreviewCache(root)
+        while True:
+            try:
+                try:cache.prune()
+                except OSError:pass
+                status,b=api.call("/api/integrations/layered-worker/claim",{"shotCache":True})
+                if status==200:process(api,json.loads(b),cache)
+            except urllib.error.HTTPError as e:
+                print("HTTP",e.code,flush=True)
+                if e.code==401:raise
+            except Exception as e:print("Worker error",type(e).__name__,flush=True)
+            time.sleep(10)
 if __name__=="__main__":main()
