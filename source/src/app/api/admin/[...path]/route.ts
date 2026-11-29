@@ -53,7 +53,10 @@ async function proxy(request: Request, context: RouteContext) {
   }
 
   const { path } = await context.params;
-  if (!path.length || path.some((part) => !/^[A-Za-z0-9_-]+$/.test(part))) {
+  const stockroom=path[0]==="studio-stockroom";
+  const stockroomFile=stockroom&&path.length===3&&path[1]==="asset";
+  const validStockroomFile=/^[A-Za-z0-9][A-Za-z0-9._-]{0,110}\.(?:blend|png|txt|json)$/;
+  if (!path.length || path.some((part,index) => !(stockroomFile&&index===2?validStockroomFile:/^[A-Za-z0-9_-]+$/).test(part))) {
     return NextResponse.json({ message: "مسار الإدارة غير صالح." }, { status: 400 });
   }
   const safePath = path.map((part) => encodeURIComponent(part)).join("/");
@@ -65,6 +68,7 @@ async function proxy(request: Request, context: RouteContext) {
     if (value) headers.set(name, value);
   }
   const method = request.method.toUpperCase();
+  if(stockroomFile&&request.headers.has("range"))headers.set("range",request.headers.get("range")!);
   let body: ArrayBuffer | ReadableStream<Uint8Array> | undefined;
   const isPrivateUpload = method === "PUT" && path[0] === "deliverables" && path[2] === "file";
   if (method !== "GET" && method !== "HEAD") {
@@ -90,8 +94,7 @@ async function proxy(request: Request, context: RouteContext) {
     const isAnalysisRequest = path[0] === "content-studio" && path[1] === "analyze";
     // Local Cairene synthesis can take over two minutes on the production CPU.
     const isVoicePreview = method === "POST" && path.length === 2 && path[0] === "content-studio" && path[1] === "voice-preview";
-    const upstream = await fetch(target, { method, headers, body, ...(isPrivateUpload ? {duplex:"half" as const} : {}), cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(isProductionRequest ? 250000 : isVoicePreview ? 170000 : isAnalysisRequest ? 125000 : isPrivateUpload ? 600000 : path[0] === "video-upload" ? 120000 : isDemoContent || (path[0] === "pages" && path.length === 1) ? 120000 : 12000) });
-    const payload = await upstream.arrayBuffer();
+    const upstream = await fetch(target, { method, headers, body, ...(isPrivateUpload ? {duplex:"half" as const} : {}), cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(stockroomFile ? 180000 : isProductionRequest ? 250000 : isVoicePreview ? 170000 : isAnalysisRequest ? 125000 : isPrivateUpload ? 600000 : path[0] === "video-upload" ? 120000 : isDemoContent || (path[0] === "pages" && path.length === 1) ? 120000 : 12000) });
     const responseHeaders = new Headers();
     const contentType = upstream.headers.get("content-type");
     if (contentType) responseHeaders.set("content-type", contentType);
@@ -99,13 +102,21 @@ async function proxy(request: Request, context: RouteContext) {
     const cacheControl = upstream.headers.get("cache-control");
     responseHeaders.set("cache-control", cacheControl ?? "private, no-store");
     for (const cookie of upstream.headers.getSetCookie()) responseHeaders.append("set-cookie", cookie);
-    return new Response(payload, { status: upstream.status, headers: responseHeaders });
+    // Only this opt-in owner route can stream private assets; never buffer its Blend files.
+    if(stockroom){
+      for (const name of ["content-security-policy","referrer-policy","accept-ranges","content-range","content-length"]) {
+        const value=upstream.headers.get(name);if(value)responseHeaders.set(name,value);
+      }
+      return new Response(method==="HEAD"?null:upstream.body,{status:upstream.status,headers:responseHeaders});
+    }
+    return new Response(await upstream.arrayBuffer(), { status: upstream.status, headers: responseHeaders });
   } catch {
     return NextResponse.json({ message: "تعذر الاتصال بخادم ATSH API." }, { status: 502 });
   }
 }
 
 export const GET = proxy;
+export const HEAD = async (request:Request, context:RouteContext) => (await context.params).path[0]==="studio-stockroom"?proxy(request,context):new Response(null,{status:405});
 export const POST = proxy;
 export const PATCH = proxy;
 export const PUT = proxy;

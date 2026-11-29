@@ -1,3 +1,4 @@
+import { registerStudioStockroom } from "./studio-stockroom.js";
 import {MAX_ADDONS_PER_SELECTION,MAX_ADDON_INVOICE_LINES} from "./addon-limits.js";
 import { registerStudioAssetRoutes } from "./content-studio-assets.js";
 import { contentVideoTimeoutMinutes } from "./content-video-timeout.js";
@@ -1229,6 +1230,7 @@ function openAiResponseText(data){
   return text;
 }
 registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermission,requireRole,roles:contentStudioRoles,route});
+registerStudioStockroom(app,{requireAdmin,requireRole,route});
 // The frozen pilot stays in a hidden Studio review, never in the platform publishing queue.
 app.use("/api/admin/content-studio/:id",(req,res,next)=>{
  if(studioCinemaProtectedDraftId()!==req.params.id.toLowerCase())return next();
