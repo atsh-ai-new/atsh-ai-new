@@ -100,11 +100,13 @@ export default function VisitorAnalyticsPanel({canReadJourneys}:{canReadJourneys
    totals.set(e.path,item);
  }
  const pageTimes=current?.page_times??[...totals.values()];
+ const assistantActions:Record<string,string>={assistant_open:"فتح المساعد",assistant_message_sent:"أرسل رسالة للمساعد",assistant_gpt_replied:"تلقى ردًّا من GPT",assistant_saved_replied:"تلقى ردًّا محفوظًا",assistant_fallback:"عرض المساعد ردًّا إرشاديًا بدل GPT"};
  const eventLabel=(e:EventRow)=>{
    if(e.kind==="page")return e.label==="demo_open"?"فتح المعاينة التفاعلية":"فتح الصفحة";
    if(e.kind==="scroll")return "تمرير "+e.label+"%";
    if(e.kind==="submit")return "محاولة إرسال "+(labels[e.label]||"نموذج");
    if(e.kind==="result"){
+    if(Object.hasOwn(assistantActions,e.label))return assistantActions[e.label];
     const match=e.label.match(/^(.*)_(http_ok|http_error|network_error)$/);
     if(!match)return "نتيجة إجراء";
     const outcome=match[2]==="http_ok"?"الخادم ردّ بنجاح":match[2]==="network_error"?"خطأ اتصال":"الخادم ردّ بخطأ";

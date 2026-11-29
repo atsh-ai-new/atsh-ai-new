@@ -1,9 +1,9 @@
 "use client";
 import {useEffect,useState,type FormEvent} from "react";
+import {defaultAssistantFaq,normalizeFaqQuestion,publicKnowledgeDefaults} from "../../../backend/src/assistant-public-knowledge.js";
 type FAQ={question:string;answer:string};
 type Knowledge={overview:string;policies:string;faq:FAQ[]};
-const initial:Knowledge={overview:"ATSH AI تقدم تصميم وتطوير المواقع والتطبيقات والأنظمة حسب المواصفات، مع خيارات دومين واستضافة وهوية بصرية ومحتوى ومساعد ذكي.",
-policies:"كل عرض يتم تسعيره حسب الباقات والإضافات المنشورة، ثم يُراجع قبل إبرام التعاقد. توافر الدومين والسعر النهائي لا يُضمنان إلا بعد التحقق والشراء. الاشتراك يختلف عن شراء كود المشروع، وتحدد الحقوق وشروط الدعم في العقد.",faq:[]};
+const initial:Knowledge={...publicKnowledgeDefaults,faq:defaultAssistantFaq("ar")};
 export default function AssistantKnowledge(){
  const [value,setValue]=useState<Knowledge>(initial);
  const [published,setPublished]=useState(false);
@@ -35,6 +35,13 @@ export default function AssistantKnowledge(){
   <p>ما تكتبه هنا يُضاف كمعلومات عامة مع الباقات والأسعار والكتالوجات المنشورة. لا تكتب مفاتيح API أو بيانات عملاء أو أسعار غير معتمدة.</p></div></div>
   {error&&<p className="error-message" role="alert">{error}</p>}{notice&&<p className="success-message" role="status">{notice}</p>}
   <form onSubmit={e=>void save(e)} className="admin-form-grid">
+   <div style={{gridColumn:"1 / -1"}}>
+    <small>الردود المقترحة جاهزة للمراجعة. التعديلات الإدارية لا تُنشر إلا عند الحفظ مع تفعيل النشر.</small>
+    <button type="button" className="button button-outline" onClick={()=>setValue(current=>{
+      const keys=new Set(current.faq.map(row=>normalizeFaqQuestion(row.question)));
+      return {...current,faq:[...current.faq,...defaultAssistantFaq("ar").filter(row=>!keys.has(normalizeFaqQuestion(row.question)))].slice(0,40)};
+    })}>أضف الردود المقترحة بدون حذف الحالي</button>
+   </div>
    <label className="admin-field">نبذة الشركة والخدمات<textarea value={value.overview} maxLength={3500} rows={6} onChange={e=>setValue(x=>({...x,overview:e.target.value}))}/></label>
    <label className="admin-field">قواعد الخدمة العامة والدفع والملكية والدعم<textarea value={value.policies} maxLength={3500} rows={7} onChange={e=>setValue(x=>({...x,policies:e.target.value}))}/></label>
    <div style={{gridColumn:"1 / -1"}}><h3>أسئلة شائعة يجيب عنها المساعد</h3>

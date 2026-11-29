@@ -9,6 +9,12 @@ on:
       - 'source/e2e/mobile-uploaded-demo.spec.ts'
       - 'source/e2e/gallery-heading.spec.ts'
       - 'source/e2e/header-contact.spec.ts'
+      - 'source/e2e/assistant-navigation.spec.ts'
+      - 'source/e2e/admin-visitor-analytics.spec.ts'
+      - 'source/src/app/admin/visitor-analytics.tsx'
+      - 'source/src/components/concierge.tsx'
+      - 'source/src/components/visitor-analytics.tsx'
+      - 'source/backend/src/visitor-assistant.js'
       - 'source/src/app/home-client.tsx'
       - 'source/src/app/globals.css'
       - 'source/e2e/catalog-admin-management.spec.ts'
@@ -140,6 +146,10 @@ jobs:
         if: always()
         working-directory: source
         run: npx playwright test --config playwright.config.ts e2e/header-contact.spec.ts
+      - name: Visitor assistant navigation and analytics (mocked GPT)
+        if: always()
+        working-directory: source
+        run: npx playwright test --config playwright.config.ts e2e/assistant-navigation.spec.ts e2e/admin-visitor-analytics.spec.ts
       - name: Print API and frontend logs on browser failure
         if: failure()
         run: |
