@@ -133,7 +133,7 @@ def art_for(character,placement):
         if not frames:raise ValueError("Invalid or unregistered library walk artwork")
         pictures["_library_walk"]=frames
     return pictures,rig
-def rig_frame(rig,size,t,action,gesture,amp,explain_weight=1.,mouth_shape=None,spoken_pose=None):
+def rig_frame(rig,size,t,action,gesture,amp,explain_weight=1.,mouth_shape=None,spoken_pose=None,joint_arm=None):
     # Common registration canvas, transparent artwork. Rotate disconnected limb layers around artist-specified pivots.
     w,h=size;c=Image.new("RGBA",size)
     walk=action in ("walk","stairs-up","stairs-down")
@@ -146,8 +146,12 @@ def rig_frame(rig,size,t,action,gesture,amp,explain_weight=1.,mouth_shape=None,s
     elif gesture=="explain":angles.update({"left-arm":(12+g*8)*explain_weight,"right-arm":(-17-g*8)*explain_weight})
     if gesture=="explain" and action=="stand" and spoken_pose is not None:
         angles.update(zip(("left-arm","right-arm","head"),spoken_pose))
+    joint_index=min(len(joint_arm.poses)-1,max(0,round(t*FPS))) if joint_arm is not None else None
+    if joint_index is not None:angles["head"]=joint_arm.poses[joint_index].head
     for part in ["left-leg","right-leg","left-arm","torso","right-arm","head","eyes-closed","mouth-open"]:
         if part not in rig:continue
+        if part=="right-arm" and joint_index is not None:
+            c.alpha_composite(joint_arm.image(joint_index));continue
         if part=="mouth-open" and amp<.065:continue
         if part=="eyes-closed" and t%4.2>.12:continue
         im,px,py=rig[part];im=im.resize(size,Image.Resampling.BILINEAR)
@@ -209,7 +213,7 @@ def resolve_grounded(size,scene,shot,actors,names):
     try:return {p["characterId"]:Step(rig,cue,dimensions,slow=scene["seconds"]>=3 and slow_cue(scene.get("visual")),reaction=reaction)}
     except (KeyError,ValueError):return {}
 
-def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,hold_floor=False,explain_weight=1.,mouth_shape=None,spoken_pose=None):
+def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,hold_floor=False,explain_weight=1.,mouth_shape=None,spoken_pose=None,joint_arm=None):
     w,h=canvas.size;action=placement.get("action") or placement.get("pose") or "stand";gesture=placement["gesture"];x=SLOTS[placement["position"]]*w;y=h*.87
     if medium:
         x=w*.5+(x-w*.5)*.72
@@ -239,7 +243,7 @@ def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,
     if action=="sit":y+=h*.035
     if not hold_floor and spoken_pose is None:y+=math.sin(t*3)*h*.002
     if rig and action not in ("eat","enter","exit","think","tablet"):
-        body=rig_frame(rig,(max(1,round(height*stand.width/stand.height)),max(1,round(height))),t,action,gesture,amp,explain_weight,mouth_shape,spoken_pose)
+        body=rig_frame(rig,(max(1,round(height*stand.width/stand.height)),max(1,round(height))),t,action,gesture,amp,explain_weight,mouth_shape,spoken_pose,joint_arm)
         canvas.alpha_composite(body,(round(x-body.width/2),round(y-body.height)))
     else:
         pose=stand
@@ -390,7 +394,12 @@ def camera_focus(size,actors,dialogue):
     return (SLOTS[p["position"]]+rw*((l+r)/(2*art.width)-.5)/w,
             .87-rh/h*(1-(t+.26*(b-t))/art.height)+.08)
 
-def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache=None,scope=None,voice_keys=None,auto_mouth=None):
+def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache=None,scope=None,voice_keys=None,auto_mouth=None,godot_motion=None,require_godot=False):
+    if require_godot:
+        if godot_motion is None:raise RuntimeError("Godot pilot worker is not configured")
+        # An acceptance result must be a fresh native render, not an old shot cache hit.
+        cache=None
+    native_used=False
     a=plan["animation"]; size=(resolution,round(resolution*16/9)) if plan["campaign"]["format"]=="9:16" else (round(resolution*16/9),resolution)
     if any(k%2 for k in size):raise ValueError("Invalid resolution")
     def cached_voice(line_id):
@@ -414,7 +423,9 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
         if cache and scope and all(voice_dependencies):
             # Only settings the renderer actually consumes outside the shot.
             settings={k:a.get(k) for k in ("cast","speechVolume","music","musicVolume","musicTrack","mouthIntensity","subtitles")}
-            key=fingerprint([size,FPS,scene,shot,voice_dependencies,settings,AUTO_MOUTH_ENGINE if auto_mouth else None,PERFORMANCE_ENGINE])
+            identity=[size,FPS,scene,shot,voice_dependencies,settings,AUTO_MOUTH_ENGINE if auto_mouth else None,PERFORMANCE_ENGINE]
+            if godot_motion:identity.append(godot_motion.cache_version)
+            key=fingerprint(identity)
             if cache.restore(scope,"video",key,out) and cache.restore(scope,"pcm",key,audio):
                 prepared.append((shot,scene,audio,out,None,key));continue
         audio,lines=audio_for_scene(shot,scene,cached_voice,folder,a["speechVolume"],a["music"],a["musicVolume"],a.get("musicTrack"))
@@ -456,6 +467,22 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
             for beats in performance_beats.values():beats.sort()
         grounded=resolve_grounded(size,scene,shot,actors,{c["id"]:c.get("name","") for c in a["cast"]})
         contacts=contact_shadows(size,scene,shot,actors,grounded)
+        joint_arms={}
+        if godot_motion:
+            for p,pics,rig in actors:
+                cid=p["characterId"]
+                if not rig or cid in grounded or not performance_beats.get(cid):continue
+                # Only an actual speaking stand/explain actor with a calibrated
+                # right-arm identity can enter the optional native path.
+                try:
+                    dims=actor_dimensions(size,pics["stand"],len(actors),medium)
+                    poses=[delivery_pose(performance_beats[cid],f/FPS) for f in range(scene["seconds"]*FPS)]
+                    arm=godot_motion.prepare(rig.get("right-arm"),rig.get("head"),dims,poses,folder,cancelled)
+                    if arm:
+                        joint_arms[cid]=arm
+                        native_used=native_used or any(abs(pose.forearm-pose.shoulder)>.05 for pose in arm.poses)
+                except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
+                    analysis_failed=True
         props=[(p,img(p["image"]),img(p["stateImage"]) if p.get("stateImage") else None) for p in shot.get("props",[])]
         cmd=["ffmpeg","-nostdin","-loglevel","error","-y","-f","rawvideo","-pix_fmt","rgba","-s",f"{size[0]}x{size[1]}","-r",str(FPS),"-i","-","-an","-c:v","libx264","-threads","2","-preset","veryfast","-crf","23","-pix_fmt","yuv420p",str(out)]
         proc=subprocess.Popen(cmd,stdin=subprocess.PIPE)
@@ -480,7 +507,8 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                     actor(c,p,pics,rig,opening,t,scene["seconds"],len(actors),medium,grounded.get(cid),
                           hold_floor=bool(contacts) or bool(grounded) and len(actors)==2,
                           explain_weight=phrase_weight(spoken_spans.get(cid),t),mouth_shape=shape,
-                          spoken_pose=delivery_pose(performance_beats[cid],t) if cid in performance_beats else None)
+                          spoken_pose=delivery_pose(performance_beats[cid],t) if cid in performance_beats else None,
+                          joint_arm=joint_arms.get(cid))
                 draw_props(True)
                 # Medium presentation framing, focused on faces and upper bodies.
                 if legacy_medium:
@@ -515,6 +543,8 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
             cache.save(scope,"video",key,out)
             cache.save(scope,"pcm",key,audio)
         files.append(out);audio_files.append(audio)
+    if require_godot and not native_used:
+        raise RuntimeError("Godot pilot did not composite native forearm motion")
     listing=folder/"concat.txt";listing.write_text("\n".join("file '"+p.name+"'" for p in files))
     # Encode AAC once. Per-scene AAC introduces a 1024-sample encoder delay each
     # time; concatenating those MP4s can shift video and add a tick per cut.

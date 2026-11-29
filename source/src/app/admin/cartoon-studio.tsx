@@ -2,6 +2,7 @@
 
 import StudioPacingReview from "./studio-pacing-review";
 import StudioEditorialBoard from "./studio-editorial-board";
+import StudioCinemaReview,{type StudioCinemaPilot} from "./studio-cinema-review";
 import {useEffect,useRef,useState} from "react";
 import {voiceStatus,voiceStatusText,type VoiceAvailability} from "./studio-voice-status";
 import VoiceIdentity,{voiceNames} from "./studio-voices";
@@ -190,8 +191,8 @@ export default function CartoonStudio(){
   check();const timer=setInterval(check,30000);return()=>{alive=false;clearInterval(timer);};
  },[voiceCheck]);
  const quickVoice=quickAsset?.payload.voice||{pitch:0,speed:1,intonation:1};
- const [layered,setLayered]=useState<{configured:boolean;online:boolean;shotCache?:boolean;mouthCues?:boolean}>({configured:false,online:false});
- useEffect(()=>{let alive=true;const check=()=>req<{configured:boolean;online:boolean;shotCache?:boolean;mouthCues?:boolean}>("/layered/status").then(v=>{if(alive)setLayered(v)}).catch(()=>{});void check();const timer=setInterval(()=>void check(),15000);return()=>{alive=false;clearInterval(timer)}},[]);
+ const [layered,setLayered]=useState<{configured:boolean;online:boolean;shotCache?:boolean;mouthCues?:boolean;cinemaPilot?:StudioCinemaPilot}>({configured:false,online:false});
+ useEffect(()=>{let alive=true;const check=()=>req<{configured:boolean;online:boolean;shotCache?:boolean;mouthCues?:boolean;cinemaPilot?:StudioCinemaPilot}>("/layered/status").then(v=>{if(alive)setLayered(v)}).catch(()=>{});void check();const timer=setInterval(()=>void check(),15000);return()=>{alive=false;clearInterval(timer)}},[]);
  const refresh=async()=>{const [s,l]=await Promise.all([req<Status>("/status"),req<{drafts:Saved[]}>("?renderer=layers-v1")]);setService(s);setItems(l.drafts.filter(d=>d.renderer==="layers-v1"));};
  useEffect(()=>{void refresh().catch(e=>setError(e.message));},[]);
  useEffect(()=>()=>{if(video)URL.revokeObjectURL(video);},[video]);
@@ -552,6 +553,7 @@ export default function CartoonStudio(){
   <button type="button" aria-pressed={step===0} className={step===0?"active":""} onClick={()=>setStep(0)}>المشروعات المحفوظة</button>
   <button type="button" aria-pressed={step!==0} className={step!==0?"active":""} onClick={()=>{setStep(draft?.status==="generating"?4:ideaTitle?2:1);if(!plan&&!ideaTitle)setNewForm(true);}}>إنشاء إعلان</button>
  </nav>}
+ {!libraryOpen&&step===0&&layered.cinemaPilot&&<StudioCinemaReview key={layered.cinemaPilot.id} pilot={layered.cinemaPilot}/>}
  {!libraryOpen&&step===0&&<section className="admin-content-card cartoon-panel">
   <h3>المشروعات المحفوظة</h3>
   {!items.some(i=>i.studioSaved!==false)&&<p>مفيش مشروعات محفوظة لسه.</p>}

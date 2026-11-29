@@ -108,3 +108,5 @@ jobs:
           node test/shared-addons.integration.mjs
           node test/product-ownership.integration.mjs
           node --test test/content-studio.integration.mjs
+          node --test test/studio-cinema.integration.mjs
+          node --test test/studio-godot-pilot.integration.mjs
