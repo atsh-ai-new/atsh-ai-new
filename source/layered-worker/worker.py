@@ -84,7 +84,10 @@ def main():
     if godot_pilot and (cinema or godot_motion is None):
         raise ValueError("Godot pilot requires a pinned runtime and no cinema claim")
     cap={"shotCache":True,"mouthCues":True}
-    if godot_pilot:cap={"godotPilot":True,"mouthCues":True,"shotCache":False}
+    claim_endpoint="/api/integrations/layered-worker/claim"
+    if godot_pilot:
+        cap={"godotPilot":True,"mouthCues":True,"shotCache":False}
+        claim_endpoint="/api/integrations/layered-worker/godot-claim"
     if cinema:
         cap={"cinemaManifest":cinema_manifest}
         if not (Path(cinema_root) / cinema_manifest / "timeline.json").is_file():
@@ -95,11 +98,11 @@ def main():
             try:
                 try:cache.prune()
                 except OSError:pass
-                status,b=api.call("/api/integrations/layered-worker/claim",cap)
+                status,b=api.call(claim_endpoint,cap)
                 if status==200:process(api,json.loads(b),cache,cinema,godot_motion,godot_pilot)
             except urllib.error.HTTPError as e:
                 print("HTTP",e.code,flush=True)
-                if e.code==401:raise
+                if e.code==401 or godot_pilot and e.code==404:raise
             except Exception as e:print("Worker error",type(e).__name__,flush=True)
             time.sleep(10)
 if __name__=="__main__":main()

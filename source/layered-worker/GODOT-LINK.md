@@ -44,7 +44,7 @@ The account and rendered test recipe should be documented privately, not in Git.
 
 Set STUDIO_GODOT_PILOT_ONLY=true on the dedicated worker along with the pinned
 runtime and calibrated atlas. It claims only internal Godot review jobs,
-disables shot-cache acceptance, and fails closed if the exact arm is
+uses a separate rollback-safe claim endpoint, disables shot-cache acceptance, and fails closed if the exact arm is
 unregistered, a native solve times out, or no native forearm motion is rendered.
 The "Native Godot pilot composited and accepted" log is emitted only after the
 backend accepts the fresh MP4.
