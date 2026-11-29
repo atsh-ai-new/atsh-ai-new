@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {z} from "zod";
-import {characterAnimationSchema,refineCharacterPlan} from "../src/character-studio.js";
+import {characterAnimationSchema,refineCharacterPlan,LEGACY_SCENE_LIMIT,LAYERED_SCENE_LIMIT} from "../src/character-studio.js";
 
 const code=readFileSync(new URL("../src/server.js",import.meta.url),"utf8");
 const warmup=code.slice(code.indexOf("const sceneSchema="),code.indexOf("const contentStudioRoles="));
@@ -25,7 +25,7 @@ for(const mode of ["ok","refusal","offline"])test("cartoon idea preview does not
  const headers={"x-analysis-consent":"openai-cartoon","x-file-name":"idea.txt","content-type":"text/plain"};
  const req={get:k=>headers[k],body:Buffer.from("اقتراح إعلان للعيادة"),admin:{email:"qa@example.invalid"}};
  const res={code:200,status(n){this.code=n;return this;},json(body){this.body=body;return this;}};
- const deps={z,characterAnimationSchema,refineCharacterPlan,req,res,
+ const deps={z,characterAnimationSchema,refineCharacterPlan,LEGACY_SCENE_LIMIT,LAYERED_SCENE_LIMIT,req,res,
   process:{env:{OPENAI_API_KEY:"mock",OPENAI_MODEL:"mock"}},
   pool:{query(){assert.fail("preview must never write a draft or audit row");}},
   safeContentFilename:s=>s,detectSourceFile:()=>"text/plain",decodeBase64Header:()=>"",decodeContentText:b=>b.toString(),
@@ -33,6 +33,11 @@ for(const mode of ["ok","refusal","offline"])test("cartoon idea preview does not
   fetch:async(_url,options)=>{
    const schema=JSON.parse(options.body).text.format.schema;
    verifyStrict(schema);
+   const shots=schema.properties.productionPlan.properties.animation.properties.shots;
+   assert.equal(shots.maxItems,4);
+   assert.equal(shots.items.properties.sceneIndex.maximum,3);
+   assert.equal(shots.items.properties.placements.minItems,1);
+   assert.equal(shots.items.properties.dialogue.minItems,1);
    // Mouth timings are defined only after audio exists, not during idea planning.
    assert.ok(!Object.hasOwn(schema.properties.productionPlan.properties.animation.properties.shots.items.properties.dialogue.items.properties,"mouthCues"));
    if(mode==="offline")throw Error("offline");
