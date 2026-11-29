@@ -1,10 +1,13 @@
 "use client";
+
+import StudioPacingReview from "./studio-pacing-review";
 import {useEffect,useRef,useState} from "react";
 import {voiceStatus,voiceStatusText,type VoiceAvailability} from "./studio-voice-status";
 import VoiceIdentity,{voiceNames} from "./studio-voices";
 import {cinematicSets,cinematicSetChoices,cinematicSetForSnapshot,type CinematicSet} from "./studio-starter";
 import {hydrateSuggestion,suggestionCandidates,type SuggestionAsset} from "./studio-suggestion";
 import {attachAutomaticEffect,reconcileEffects} from "./studio-effect-lifecycle";
+import StudioDialogueWaveform from "./studio-dialogue-waveform";
 import StudioSfx,{defaultAssetEffect} from "./studio-sfx";
 import StudioAssets,{libraryRequest,renderableOutfits,AssetPicker,assetUrl,encodeArt,type AssetEntry,type AssetData} from "./studio-assets";
 import {completeWalk,libraryArtSnapshot,walkOptions,setSceneWalk,walkDirections,type WalkDirection,cameraDistances,cameraAngles,sceneCamera,sceneCameraValue,localPlan,singleScriptPlan,quickDurationForPreview,quickSpokenText,updateNamedStep,performanceNames,performancePolicyFor,effectivePerformance,newCharacter,newId,slot,validateCartoon,type CartoonPlan,type Brief,type Character,type Placement,type Shot,type Dialogue,type ArtPose,type ArtImage,type SceneArtwork,type StudioFormat,type QuickMove,type VoicePerformance,type Voice,mouthShapes,type MouthCue} from "./cartoon-plan";
@@ -83,28 +86,31 @@ function Range({label,value,min,max,step,onChange}:{label:string;value:number;mi
 function ImageInput({label,disabled,onFile}:{label:string;disabled?:boolean;onFile:(file:File)=>void}){
  return <label className="admin-field">{label}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={disabled} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)onFile(file);}}/></label>;
 }
-function DeliveryPreview({voice,text,pronunciation="",performance,disabled,timing}:{
- voice:Omit<Voice,"engine">;text:string;pronunciation?:string;performance:VoicePerformance;disabled?:boolean;timing?:{seconds:number;onExtend:(seconds:number)=>void};
+function DeliveryPreview({voice,text,pronunciation="",performance,disabled,timing,mouth}:{
+ voice:Omit<Voice,"engine">;text:string;pronunciation?:string;performance:VoicePerformance;disabled?:boolean;timing?:{seconds:number;onExtend:(seconds:number)=>void};mouth?:{limit:number;cues:MouthCue[];onInsert:(cue:MouthCue)=>void};
 }){
  const [sample,setSample]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
  const [duration,setDuration]=useState<number|null>(null);
+ const [sampleFile,setSampleFile]=useState<Blob|null>(null);
+ const player=useRef<HTMLAudioElement|null>(null);
  const request=useRef<AbortController|null>(null);
  const url=useRef("");
  useEffect(()=>()=>{request.current?.abort();if(url.current)URL.revokeObjectURL(url.current);},[]);
  const play=async()=>{
-  const ctrl=new AbortController();request.current=ctrl;setBusy(true);setMessage("");setSample("");setDuration(null);
+  const ctrl=new AbortController();request.current=ctrl;setBusy(true);setMessage("");setSample("");setDuration(null);setSampleFile(null);
   if(url.current){URL.revokeObjectURL(url.current);url.current="";}
   try{
    const r=await fetch(base+"/voice-preview",{method:"POST",credentials:"include",signal:ctrl.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({voiceId:voice.voiceId,pitch:voice.pitch,speed:voice.speed,intonation:voice.intonation,performance,text,pronunciation})});
    if(!r.ok)throw Error(r.status===429?"استنى دقيقة قبل ما تعيد المعاينة.":"الصوت المختار مش متاح للمعاينة دلوقتي.");
    const audio=await r.blob();
-   if(!ctrl.signal.aborted){url.current=URL.createObjectURL(audio);setSample(url.current);}
+   if(!ctrl.signal.aborted){url.current=URL.createObjectURL(audio);setSample(url.current);if(mouth)setSampleFile(audio);}
   }catch(e){if(!ctrl.signal.aborted)setMessage(e instanceof Error?e.message:String(e));}
   finally{if(!ctrl.signal.aborted)setBusy(false);}
  };
  const minimum=duration===null?null:quickDurationForPreview(duration);
  return <div className="admin-field"><button type="button" className="button button-outline" disabled={disabled||busy||!text.trim()||text.length>90||/[A-Za-z[\]]/u.test(pronunciation||text)} onClick={()=>void play()}>{busy?"جارٍ تجهيز الصوت…":"اسمع أداء الجملة"}</button>
- {message&&<small role="alert">{message}</small>}{sample&&<audio aria-label="معاينة أداء الجملة" controls preload={timing?"metadata":undefined} onLoadedMetadata={timing?e=>setDuration(e.currentTarget.duration):undefined} src={sample} style={{width:"100%"}}/>}
+ {message&&<small role="alert">{message}</small>}{sample&&<audio ref={player} aria-label="معاينة أداء الجملة" controls preload={timing?"metadata":undefined} onLoadedMetadata={timing?e=>setDuration(e.currentTarget.duration):undefined} src={sample} style={{width:"100%"}}/>}
+ {mouth&&sample&&sampleFile&&<details className="cartoon-wide cartoon-advanced"><summary>اضبط الفم على موجة الصوت</summary><StudioDialogueWaveform file={sampleFile} player={player} {...mouth} disabled={disabled}/></details>}
  {timing&&minimum!==null&&minimum>timing.seconds&&<div role="status">
   <small>{minimum<=8?`المعاينة دي محتاجة لقطة ${minimum} ثواني على الأقل.`:"المعاينة دي أطول من حد اللقطة السريعة. اختصر الجملة أو وزع الكلام على مشاهد."}</small>
   {minimum<=8&&<button type="button" className="button button-outline" disabled={disabled} onClick={()=>timing.onExtend(minimum)}>اضبط المدة على {minimum} ثواني</button>}
@@ -137,9 +143,11 @@ export default function CartoonStudio(){
  const [libraryOpen,setLibraryOpen]=useState(false);
  const [libraryMounted,setLibraryMounted]=useState(false);
  const openLibrary=()=>{setLibraryMounted(true);setLibraryOpen(true);};
+ const videoFile=useRef<Blob|null>(null);
+ const videoPlayer=useRef<HTMLVideoElement|null>(null);
  const videoRequest=useRef(0);
  const [previewPlan,setPreviewPlan]=useState<CartoonPlan|null>(null);
- function resetVideo(){videoRequest.current++;setVideo("");setPreviewPlan(null);}
+ function resetVideo(){videoRequest.current++;videoFile.current=null;setVideo("");setPreviewPlan(null);}
  const screenplayRef=useRef<HTMLElement>(null);
  const [scrollToScreenplay,setScrollToScreenplay]=useState(false);
  useEffect(()=>{if(scrollToScreenplay&&screenplayRef.current){screenplayRef.current.focus({preventScroll:true});screenplayRef.current.scrollIntoView({block:"start"});setScrollToScreenplay(false);}},[scrollToScreenplay]);
@@ -192,7 +200,7 @@ export default function CartoonStudio(){
   if(ticket!==videoRequest.current)return;
   if(!r.ok)throw Error("تعذر تحميل الفيديو.");
   const blob=await r.blob();
-  if(ticket===videoRequest.current){setVideo(URL.createObjectURL(blob));setPreviewPlan(normalize(renderedPlan));}
+  if(ticket===videoRequest.current){videoFile.current=blob;setVideo(URL.createObjectURL(blob));setPreviewPlan(normalize(renderedPlan));}
  }
  useEffect(()=>{if(draft?.status!=="generating")return;let alive=true;const id=draft.id;const poll=async()=>{try{const x=await req<{draft:Saved}>("/"+id);if(!alive)return;setDraft(x.draft);if(x.draft.status==="video_ready"){await getVideo(id,x.draft.production_plan);setMsg("الفيديو جاهز.");void refresh();}else if(x.draft.status!=="generating"){setError(x.draft.productionError==="character_cancelled"?"تم إلغاء الإنتاج.":"لم يكتمل الإنتاج؛ راجع مدد الحوار ثم أعد المحاولة.");void refresh();}}catch(e){if(alive)setError(String(e));}};const timer=setInterval(()=>void poll(),5000);void poll();return()=>{alive=false;clearInterval(timer);};},[draft?.id,draft?.status]);
  const locked=busy||draft?.status==="generating";
@@ -627,14 +635,14 @@ export default function CartoonStudio(){
  const art=placement?.outfitId?speaker?.artwork?.outfits?.find(o=>o.id===placement.outfitId):speaker?.artwork;
  const supportsMouth=layered.mouthCues&&shot.artwork?.mode!=="full"&&Boolean(art?.rig)&&!["eat","enter","exit","think","tablet"].includes(placement?.action||"");
  return <div className="cartoon-placement" key={l.id}><strong>الجملة {i+1}</strong><div className="cartoon-grid"><label className="admin-field">المتكلم<select value={l.speakerId} onChange={e=>changeLine(l.id,{speakerId:e.target.value})}>{shot.placements.map(p=><option key={p.characterId} value={p.characterId}>{plan.animation.cast.find(c=>c.id===p.characterId)?.name}</option>)}</select></label><label className="admin-field">بداية الكلام / ثانية<input type="number" min={0} max={scene.seconds-.1} step={.1} value={l.start} onChange={e=>changeLine(l.id,{start:Number(e.target.value)})}/></label><label className="admin-field cartoon-wide">الحوار<textarea rows={2} maxLength={plan.animation.renderer==="layers-v1"?90:180} value={l.text} onChange={e=>changeLine(l.id,{text:e.target.value})}/></label><label className="admin-field cartoon-wide">تصحيح النطق (اختياري)<input maxLength={plan.animation.renderer==="layers-v1"?90:180} value={l.pronunciation} onChange={e=>changeLine(l.id,{pronunciation:e.target.value})}/></label>{hasPerformance&&<>{(!supportsPolicy||policy.mode==="line")&&<Select label={"أداء الجملة "+(i+1)} value={l.performance||"natural"} choices={styleChoices} onChange={v=>changeLine(l.id,{performance:v==="natural"?undefined:v})}/>}
- {speaker&&<DeliveryPreview key={JSON.stringify([speaker.voice,l.text,l.pronunciation,effectivePerformance(supportsPolicy?policy:undefined,l.performance)])} voice={speaker.voice} text={l.text} pronunciation={l.pronunciation} performance={effectivePerformance(supportsPolicy?policy:undefined,l.performance)} disabled={locked}/>}</>}
+ {speaker&&<DeliveryPreview key={JSON.stringify([speaker.voice,l.text,l.pronunciation,effectivePerformance(supportsPolicy?policy:undefined,l.performance)])} voice={speaker.voice} text={l.text} pronunciation={l.pronunciation} performance={effectivePerformance(supportsPolicy?policy:undefined,l.performance)} disabled={locked} mouth={supportsMouth?{limit:Math.max(0,Math.round((scene.seconds-l.start)*1000)),cues:l.mouthCues||[],onInsert:cue=>changeLine(l.id,{mouthCues:[...(l.mouthCues||[]),cue].sort((a,b)=>a.startMs-b.startMs)})}:undefined}/>}</>}
  {supportsMouth?<MouthCueEditor cues={l.mouthCues||[]} limit={Math.max(0,Math.round((scene.seconds-l.start)*1000))} onChange={mouthCues=>changeLine(l.id,{mouthCues:mouthCues.length?mouthCues:undefined})}/>:!!l.mouthCues?.length&&<button type="button" className="button button-outline" onClick={()=>changeLine(l.id,{mouthCues:undefined})}>إزالة ضبط الفم غير المدعوم حاليًا</button>}
  </div><button className="button button-outline" disabled={shot.dialogue.length<=1} onClick={()=>changeShot({dialogue:shot.dialogue.filter(x=>x.id!==l.id)})}>حذف الجملة</button></div>})}<button type="button" className="cartoon-add" disabled={shot.dialogue.length>=4||!shot.placements.length||plan.animation.shots.reduce((n,s)=>n+s.dialogue.length,0)>=12} onClick={()=>changeShot({dialogue:[...shot.dialogue,{id:newId("l"),speakerId:shot.placements[0].characterId,text:"",pronunciation:"",start:Math.min(scene.seconds-.1,Math.max(...shot.dialogue.map(l=>l.start))+2)}]})}>+ إضافة جملة</button><h4>مكساج الصوت والنصوص</h4>{plan.animation.renderer==="layers-v1"&&<><StudioSfx key={active} cast={plan.animation.cast} shot={shot} disabled={locked} onPick={effect=>changeShot({effect})}/><AssetPicker kind="music" category="music" label="موسيقى تصويرية من المكتبة" onPick={a=>{if(a.payload.audio)changeA(x=>({...x,music:true,musicTrack:{id:a.id,revision:a.revision,audio:a.payload.audio!}}))}}/>{plan.animation.musicTrack&&<button type="button" onClick={()=>changeA(x=>({...x,musicTrack:undefined}))}>إزالة الموسيقى المختارة</button>}<AssetPicker kind="music" category="effect" label="مؤثر أو صوت حيوان للمشهد" onPick={a=>{if(a.payload.audio)changeShot({effect:{id:a.id,revision:a.revision,audio:a.payload.audio}})}}/>{shot.effect&&<button type="button" onClick={()=>changeShot({effect:undefined})}>إزالة المؤثر</button>}</>}<div className="cartoon-grid"><label><input type="checkbox" checked={plan.animation.subtitles} onChange={e=>changeA(a=>({...a,subtitles:e.target.checked}))}/> إظهار ترجمة الحوار</label><label><input type="checkbox" checked={plan.animation.music} onChange={e=>changeA(a=>({...a,music:e.target.checked}))}/> موسيقى محلية</label><Range label="مستوى الموسيقى" value={plan.animation.musicVolume} min={0} max={.3} step={.01} onChange={n=>changeA(a=>({...a,musicVolume:n}))}/><Range label="مستوى الحوار" value={plan.animation.speechVolume} min={.5} max={1.5} step={.05} onChange={n=>changeA(a=>({...a,speechVolume:n}))}/><Range label="شدة حركة الفم" value={plan.animation.mouthIntensity} min={.5} max={1.5} step={.05} onChange={n=>changeA(a=>({...a,mouthIntensity:n}))}/></div></>
  </fieldset></section>}
  {step===4&&<section className="admin-content-card cartoon-panel"><h3>معاينة الفيديو</h3><p>ينتج السيرفر المشاهد والصوت والموسيقى في فيديو واحد. المشهد المصور الكامل يستخدم تعليقًا صوتيًا؛ الأبطال يتحركون وفق الأصول المجهزة.</p>{errors.length>0&&<ul className="cartoon-errors">{errors.map((x,i)=><li key={i}>{x}</li>)}</ul>}{draft?.status==="generating"?<><p role="status">{{layered_queued:"بانتظار عامل السيرفر",layered_running:"تهيئة الإنتاج",layered_voices:"توليد الأصوات",layered_rendering:"إخراج المشاهد"}[draft.progress as "layered_queued"|"layered_running"|"layered_voices"|"layered_rendering"]||"جارٍ الإنتاج"}</p><button className="button button-outline" disabled={busy||draft.cancelRequested} onClick={()=>void run(async()=>{await req("/"+draft.id+"/cancel","POST",{});setDraft({...draft,cancelRequested:true});setMsg("تم طلب الإلغاء.");})}>{draft.cancelRequested?"جارٍ الإلغاء":"إلغاء الإنتاج"}</button></>:<>{!video&&<p>{dirty?"دي إعدادات المشروع الحالية، والفيديو الجديد لسه ما اتعملش.":"الفيديو يظهر هنا بعد ما المحرك يخلّص."}</p>}{plan.scenes.length===1&&plan.animation.shots[0]?.artwork&&<figure style={{margin:"0 0 12px"}}>
   <img src={assetUrl(plan.animation.shots[0].artwork.image)} alt="خلفية اللقطة المختارة" style={{width:"auto",maxWidth:"100%",height:132,objectFit:"contain",borderRadius:8}}/>
   <figcaption>خلفية اللقطة قبل تركيب وتحريك الشخصية</figcaption>
- </figure>}<div className="cartoon-actions"><button type="button" className="button button-outline" onClick={()=>{setLibraryOpen(false);setStep(1)}}>تعديل الإعلان</button>{video&&previewPlan?.scenes.map((_,i)=><button key={i} type="button" className="button button-outline" onClick={()=>{setActive(i);setLibraryOpen(false);setStep(3);setScrollToScreenplay(true);}}>تعديل اللقطة {i+1}</button>)}</div></>}{video&&<div className="cartoon-result">{(dirty||!draft?.has_video||locked)&&<p>دي آخر نسخة متولّدة، قبل التعديلات الحالية.</p>}<video controls playsInline src={video}/><a className="button" href={video} download={(plan.title.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g,"-").slice(0,100)||"ATSH-cartoon")+".mp4"}>تنزيل الفيديو MP4</a>
+ </figure>}<div className="cartoon-actions"><button type="button" className="button button-outline" onClick={()=>{setLibraryOpen(false);setStep(1)}}>تعديل الإعلان</button>{video&&previewPlan?.scenes.map((_,i)=><button key={i} type="button" className="button button-outline" onClick={()=>{setActive(i);setLibraryOpen(false);setStep(3);setScrollToScreenplay(true);}}>تعديل اللقطة {i+1}</button>)}</div></>}{video&&<div className="cartoon-result">{(dirty||!draft?.has_video||locked)&&<p>دي آخر نسخة متولّدة، قبل التعديلات الحالية.</p>}<video ref={videoPlayer} controls playsInline src={video}/>{videoFile.current&&<StudioPacingReview key={video} file={videoFile.current} player={videoPlayer} hasBackingTrack={Boolean(previewPlan?.animation.music||previewPlan?.animation.musicTrack||previewPlan?.animation.shots.some(shot=>shot.effect))}/>}<a className="button" href={video} download={(plan.title.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g,"-").slice(0,100)||"ATSH-cartoon")+".mp4"}>تنزيل الفيديو MP4</a>
  {service.studioWorkspace&&draft?.has_video&&!dirty&&<section className="cartoon-panel">
   <strong>نقل نسخة من الإعلان</strong>
   <div className="cartoon-actions"><button type="button" className="button button-outline" disabled={locked} onClick={queuePlatform}>إلى فيديوهات المنصة</button>
