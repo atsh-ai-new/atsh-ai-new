@@ -18,7 +18,7 @@ function Pictures({files}: {files:File[]}) {
  return <div style={columns}>{files.map(f=><a href={fileUrl(f)} key={f.file} target="_blank" rel="noreferrer"><img loading="lazy" alt={f.label} src={fileUrl(f)} style={{width:"100%",maxHeight:250,objectFit:"contain",display:"block",borderRadius:8,background:"#e8edf3"}}/>{f.label}</a>)}</div>;
 }
 export function NativeWardrobe({compact=false,onUseVoice,voiceDisabled,initialSection="angles"}:{compact?:boolean;onUseVoice?:(id:VoiceId)=>void;voiceDisabled?:boolean;initialSection?:Section}){
- const [catalog,setCatalog]=useState<Catalog|null>(null),[disabled,setDisabled]=useState(false),[error,setError]=useState(""),[ok,setOk]=useState(""),[open,setOpen]=useState(!compact);
+ const [catalog,setCatalog]=useState<Catalog|null>(null),[error,setError]=useState(""),[ok,setOk]=useState(""),[open,setOpen]=useState(!compact);
  const [selected,setSelected]=useState(""),[section,setSection]=useState<Section>(initialSection);
  const setReferenceCover=(id:string,url:string|null)=>setCatalog(prev=>prev?{...prev,characters:prev.characters.map(a=>a.id===id?{...a,referenceCover:url}:a)}:prev);
  const a=catalog?.characters.find(c=>c.id===selected)??catalog?.characters[0];
@@ -26,7 +26,7 @@ export function NativeWardrobe({compact=false,onUseVoice,voiceDisabled,initialSe
   if(!open)return;
   const ctrl=new AbortController();
   void fetch(base+"/manifest",{credentials:"include",cache:"no-store",signal:ctrl.signal})
-   .then(async r=>{if([401,403,404].includes(r.status)){setDisabled(true);return;}if(!r.ok)throw Error("تعذر فتح مكتبة الشخصيات.");setCatalog(await r.json());})
+   .then(async r=>{if([401,403].includes(r.status))throw Error("مكتبة الشخصيات متاحة للحسابات اللي معاها صلاحية الاستوديو.");if(r.status===404)throw Error("مكتبة الشخصيات الأصلية لسه مش متفعّلة في الإصدار ده.");if(!r.ok)throw Error("تعذر فتح مكتبة الشخصيات.");setCatalog(await r.json());})
    .catch(e=>{if(!ctrl.signal.aborted)setError(String(e.message??e));});
   return()=>ctrl.abort();
  },[open]);
@@ -42,7 +42,7 @@ export function NativeWardrobe({compact=false,onUseVoice,voiceDisabled,initialSe
    setOk("تم حفظ اسم العرض: "+data.name);
   }catch(e){setError(e instanceof Error?e.message:String(e));}
  }
- const status=disabled?<p>مكتبة الشخصيات الأصلية متاحة لحساب المالك فقط.</p>:error?<p role="alert">{error}</p>:!catalog?<p role="status">جاري تحميل الشخصيات…</p>:null;
+ const status=error?<p role="alert">{error}</p>:!catalog?<p role="status">جاري تحميل الشخصيات…</p>:null;
  if(compact)return <details onToggle={e=>{if(e.currentTarget.open)setOpen(true);}}><summary>شخصيات Blender · المعاينة والصوت</summary>
  {open&&status}
  {catalog&&<div style={columns}>{catalog.characters.map(c=><article key={c.id}>

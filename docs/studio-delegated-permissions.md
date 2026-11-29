@@ -1,0 +1,5 @@
+# Delegating the private Studio
+
+In الإدارة → الفريق, the existing **المساعد الذكي والاستوديو** permission opens the private Studio, regardless of team role. No second permission is required to manage Studio projects, start/stop their production, manage editable Studio assets, use the native character and location libraries or edit the reference angles and outfit drafts they expose. Library originals are downloadable, not overwritten by reference-photo edits. When production storage has no native manifest, access alone does not make assets appear.
+
+That same permission allows a finished Studio video to be staged privately and reviewed under **فيديوهات المنصة**. Public campaigns and public MP4 uploads still require the separate existing **إنشاء المحتوى** permission. Customer delivery permissions, worker authentication, internal files not listed in the manifests, and the frozen owner-only cinema pilot are unchanged. The existing host configuration names containing `STUDIO_OWNER_` are intentionally retained for compatibility; configured Studio libraries remain private.

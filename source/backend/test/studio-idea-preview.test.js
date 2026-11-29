@@ -6,7 +6,10 @@ import {defaultStudioVoices} from "../src/studio-sound-policy.js";
 import {characterAnimationSchema,refineCharacterPlan,LEGACY_SCENE_LIMIT,LAYERED_SCENE_LIMIT} from "../src/character-studio.js";
 
 const code=readFileSync(new URL("../src/server.js",import.meta.url),"utf8");
-const warmup=code.slice(code.indexOf("const sceneSchema="),code.indexOf("const contentStudioRoles="));
+const warmupStart=code.indexOf("const sceneSchema=");
+const warmupEnd=code.indexOf("const contentStudioId=",warmupStart);
+assert.ok(warmupStart>=0&&warmupEnd>warmupStart,"Find only the Studio schema declarations");
+const warmup=code.slice(warmupStart,warmupEnd);
 const marker='app.post("/api/admin/content-studio/analyze"';
 const start=code.indexOf("route(async(req,res)=>{",code.indexOf(marker))+"route(async(req,res)=>{".length;
 const handler=code.slice(start,code.indexOf('\n}));',start));

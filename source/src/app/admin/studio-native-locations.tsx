@@ -12,7 +12,7 @@ export function StudioNativeLocations(){
  useEffect(()=>{
   const request=new AbortController();
   void fetch(route+"/locations",{credentials:"include",cache:"no-store",signal:request.signal}).then(async response=>{
-   if(!response.ok)throw Error([401,403].includes(response.status)?"المكتبة دي متاحة لصاحب الاستوديو فقط.":response.status===404?"أماكن التصوير لسه مش متفعّلة في الإصدار ده.":"تعذّر فتح أماكن التصوير.");
+   if(!response.ok)throw Error([401,403].includes(response.status)?"المكتبة دي متاحة للحسابات اللي معاها صلاحية الاستوديو.":response.status===404?"أماكن التصوير لسه مش متفعّلة في الإصدار ده.":"تعذّر فتح أماكن التصوير.");
    setCatalog(await response.json());
   }).catch(e=>{if(!request.signal.aborted)setError(String(e.message??e))});
   return()=>request.abort();

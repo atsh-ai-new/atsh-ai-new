@@ -119,10 +119,10 @@ test("authenticated walking lookup matches exact immutable source revision and r
   const frames=Object.fromEntries(["contactA","passA","contactB","passB"].map(k=>[k,readFileSync(new URL("../../public/studio-library/nour-walk-09-"+direction+"-"+k+".webp",import.meta.url)).toString("base64")]));
   return {rowCount:1,rows:[{revision:rev,frames}]};
  }};
- const auth=()=>{};
- registerStudioAssetRoutes(app,{pool,requireAdmin:auth,requirePermission:()=>auth,requireRole:()=>auth,roles:[],route:f=>f});
+ const authenticate=()=>{}, studioPermission=()=>{};
+ registerStudioAssetRoutes(app,{pool,requireAdmin:authenticate,requirePermission:key=>{assert.equal(key,"assistant");return studioPermission;},route:f=>f});
  const handlers=methods.get["/api/admin/content-studio/assets/:id/walk/:direction"];
- assert.deepEqual(handlers.slice(0,-1),[auth,auth,auth]);
+ assert.deepEqual(handlers.slice(0,-1),[authenticate,studioPermission]);
  const request=async(revision, direction)=>{
   const res={code:200,status(code){this.code=code;return this;},set(){return this;},json(body){this.body=body;return this;}};
   await handlers.at(-1)({params:{id,direction},query:{revision}},res);

@@ -200,6 +200,7 @@ async function requireAdmin(req,res,next) {
 }
 const requireRole = (...roles) => (req,res,next) => roles.includes(req.admin?.role) ? next() : res.status(403).json({error:"Insufficient permissions"});
 const requirePermission = key => (req,res,next) => hasPermission(req.admin?.role, req.admin?.permissions, key) ? next() : res.status(403).json({error:"Insufficient permissions"});
+const requireStudioOrContent = (req,res,next) => ["assistant","content"].some(key=>hasPermission(req.admin?.role,req.admin?.permissions,key)) ? next() : res.status(403).json({error:"Insufficient permissions"});
 const escapeHtml = value => value.replace(/[&<>"']/g, character => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[character]);
 async function sendTransactionalEmail({to,toName,subject,textContent},profile) {
   if(!process.env.BREVO_API_KEY)return false;
@@ -681,11 +682,11 @@ app.get("/api/site-pages",route(async(req,res)=>{
 await pool.query("CREATE TABLE IF NOT EXISTS site_videos (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), data bytea NOT NULL, created_at timestamptz NOT NULL DEFAULT now())");
 await pool.query("ALTER TABLE site_videos ADD COLUMN IF NOT EXISTS is_public boolean NOT NULL DEFAULT true, ADD COLUMN IF NOT EXISTS studio_title varchar(180), ADD COLUMN IF NOT EXISTS studio_source text");
 await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS site_videos_studio_source ON site_videos (studio_source) WHERE studio_source IS NOT NULL");
-app.get("/api/admin/studio-video-staging",requireAdmin,requirePermission("content"),route(async(_req,res)=>{
+app.get("/api/admin/studio-video-staging",requireAdmin,requireStudioOrContent,route(async(_req,res)=>{
  const result=await pool.query("SELECT id,studio_title AS title FROM site_videos WHERE NOT is_public AND studio_title IS NOT NULL ORDER BY created_at DESC LIMIT 24");
  res.set("Cache-Control","private, no-store").json({videos:result.rows});
 }));
-app.get("/api/admin/studio-video-staging/:id",requireAdmin,requirePermission("content"),route(async(req,res)=>{
+app.get("/api/admin/studio-video-staging/:id",requireAdmin,requireStudioOrContent,route(async(req,res)=>{
  if(!z.string().uuid().safeParse(req.params.id).success)return res.status(404).end();
  const q=await pool.query("SELECT data FROM site_videos WHERE id=$1 AND studio_title IS NOT NULL",[req.params.id]);
  if(!q.rowCount)return res.status(404).end();
@@ -1191,7 +1192,6 @@ const contentStudioJsonSchema={
     }
   }
 };
-const contentStudioRoles=["owner","admin","editor"];
 const contentStudioId=req=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id);
 function contentStudioSummary(row){return {id:row.id,title:row.title,source_filename:row.source_filename,status:row.status,updated_at:row.updated_at,video_generated_at:row.video_generated_at,video_size:row.video_size,is_cartoon:Boolean(row.is_cartoon),renderer:row.renderer||null,has_video:Boolean(row.video_data||row.video_size),studioSaved:row.studioSaved!==false};}
 function decodeBase64Header(value,maxBytes){
@@ -1251,20 +1251,20 @@ function openAiResponseText(data){
   if(!text)throw new Error("لم يرجع نموذج الذكاء الاصطناعي خطة قابلة للقراءة.");
   return text;
 }
-registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermission,requireRole,roles:contentStudioRoles,route});
+registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermission,route});
 if(process.env.STUDIO_OWNER_STOCKROOM_DIR)await pool.query(await readFile(new URL("../db/studio_owner_references.sql",import.meta.url),"utf8"));
-registerStudioStockroom(app,{requireAdmin,requireRole,route,pool});
+registerStudioStockroom(app,{requireAdmin,requirePermission,route,pool});
 // The frozen pilot stays in a hidden Studio review, never in the platform publishing queue.
 app.use("/api/admin/content-studio/:id",(req,res,next)=>{
- if(studioCinemaProtectedDraftId()!==req.params.id.toLowerCase())return next();
+ if(studioCinemaProtectedDraftId()?.toLowerCase()!==req.params.id.toLowerCase())return next();
  return requireAdmin(req,res,()=>{
   if(req.admin.role!=="owner")return res.sendStatus(404);
   if(["/keep","/platform-queue","/produce"].includes(req.path.replace(/\/+$/,"").toLowerCase()))return res.sendStatus(409);
   next();
  });
 });
-registerCharacterRoutes(app,{pool,requireAdmin,requirePermission,requireRole,roles:contentStudioRoles,route,rateLimit,updateSchema:contentStudioUpdateSchema,auditChange});
-app.post("/api/admin/content-studio/:id/platform-queue",requireAdmin,requirePermission("assistant"),requirePermission("content"),requireRole(...contentStudioRoles),route(async(req,res)=>{
+registerCharacterRoutes(app,{pool,requireAdmin,requirePermission,route,rateLimit,updateSchema:contentStudioUpdateSchema,auditChange});
+app.post("/api/admin/content-studio/:id/platform-queue",requireAdmin,requirePermission("assistant"),route(async(req,res)=>{
  if(!contentStudioId(req))return res.status(404).end();
  const c=await pool.connect();try{
   await c.query("BEGIN");
@@ -1282,12 +1282,12 @@ app.post("/api/admin/content-studio/:id/platform-queue",requireAdmin,requirePerm
  }catch(e){await c.query("ROLLBACK");throw e;}finally{c.release();}
 }));
 
-app.get("/api/admin/content-studio/status",requireAdmin,requirePermission("assistant"),requireRole(...contentStudioRoles),(_req,res)=>res.json({studioWorkspace:true,studioEditorial:true,ideaPreview:true,aiConfigured:Boolean(process.env.OPENAI_API_KEY&&process.env.OPENAI_MODEL),aiModel:process.env.OPENAI_MODEL||null,workflowConfigured:Boolean(process.env.N8N_AD_APPROVED_PLAN_URL&&process.env.N8N_AD_APPROVED_PLAN_TOKEN),characterVideoConfigured:characterConfigured(),characterSpeechLanguage:"ar-EG",characterVoiceCount:studioCairoVoiceIds.length}));
-app.get("/api/admin/content-studio",requireAdmin,requirePermission("assistant"),requireRole(...contentStudioRoles),route(async(_req,res)=>{
-  const result=await pool.query("SELECT id,title,source_filename,status,updated_at,video_generated_at,video_size,video_size AS has_video, COALESCE(production_plan->>'_studioSaved','true')<>'false' AS \"studioSaved\",production_plan ? 'animation' AS is_cartoon,production_plan->'animation'->>'renderer' AS renderer FROM content_studio_drafts WHERE ($1::text IS NULL OR production_plan->'animation'->>'renderer'=$1) AND COALESCE(production_plan->>'_studioSaved','true')<>'false' ORDER BY updated_at DESC LIMIT 100",[_req.query.renderer==="layers-v1"?"layers-v1":null]);
+app.get("/api/admin/content-studio/status",requireAdmin,requirePermission("assistant"),(_req,res)=>res.json({studioWorkspace:true,studioEditorial:true,ideaPreview:true,aiConfigured:Boolean(process.env.OPENAI_API_KEY&&process.env.OPENAI_MODEL),aiModel:process.env.OPENAI_MODEL||null,workflowConfigured:Boolean(process.env.N8N_AD_APPROVED_PLAN_URL&&process.env.N8N_AD_APPROVED_PLAN_TOKEN),characterVideoConfigured:characterConfigured(),characterSpeechLanguage:"ar-EG",characterVoiceCount:studioCairoVoiceIds.length}));
+app.get("/api/admin/content-studio",requireAdmin,requirePermission("assistant"),route(async(_req,res)=>{
+  const result=await pool.query("SELECT id,title,source_filename,status,updated_at,video_generated_at,video_size,video_size AS has_video, COALESCE(production_plan->>'_studioSaved','true')<>'false' AS \"studioSaved\",production_plan ? 'animation' AS is_cartoon,production_plan->'animation'->>'renderer' AS renderer FROM content_studio_drafts WHERE ($1::text IS NULL OR production_plan->'animation'->>'renderer'=$1) AND COALESCE(production_plan->>'_studioSaved','true')<>'false' AND ($2::text IS NULL OR id::text<>$2) ORDER BY updated_at DESC LIMIT 100",[_req.query.renderer==="layers-v1"?"layers-v1":null,_req.admin.role==="owner"?null:studioCinemaProtectedDraftId()?.toLowerCase()??null]);
   res.json({drafts:result.rows.map(contentStudioSummary)});
 }));
-app.post("/api/admin/content-studio/analyze",requireAdmin,requirePermission("assistant"),requireRole(...contentStudioRoles),rateLimit({windowMs:60*60*1000,limit:12,standardHeaders:"draft-8",legacyHeaders:false}),route(async(req,res)=>{
+app.post("/api/admin/content-studio/analyze",requireAdmin,requirePermission("assistant"),rateLimit({windowMs:60*60*1000,limit:12,standardHeaders:"draft-8",legacyHeaders:false}),route(async(req,res)=>{
   const cartoon=req.get("x-analysis-consent")==="openai-cartoon";
   if(!cartoon&&req.get("x-analysis-consent")!=="openai")return res.status(400).json({error:"أكد موافقتك على إرسال الملف إلى OpenAI للتحليل."});
   if(!process.env.OPENAI_API_KEY||!process.env.OPENAI_MODEL)return res.status(503).json({error:"خدمة تحليل المحتوى غير مهيأة في إعدادات السيرفر."});
@@ -1318,20 +1318,20 @@ app.post("/api/admin/content-studio/analyze",requireAdmin,requirePermission("ass
   await pool.query("INSERT INTO audit_logs(actor,action,entity_type,entity_id,after_data) VALUES($1,'content_studio.analyzed','content_studio_draft',$2,$3::jsonb)",[req.admin.email,saved.rows[0].id,JSON.stringify({source_filename:filename,model:process.env.OPENAI_MODEL,source_bytes:req.body.length})]);
   res.status(201).json({draft:{...saved.rows[0],has_video:false}});
 }));
-app.get("/api/admin/content-studio/:id/video",requireAdmin,requirePermission("assistant"),requireRole(...contentStudioRoles),route(async(req,res)=>{
+app.get("/api/admin/content-studio/:id/video",requireAdmin,requirePermission("assistant"),route(async(req,res)=>{
   if(!contentStudioId(req))return res.status(404).end();
   const result=await pool.query("SELECT video_data,video_size FROM content_studio_drafts WHERE id=$1",[req.params.id]);
   if(!result.rowCount||!result.rows[0].video_data)return res.status(404).end();
   res.set({"Content-Type":"video/mp4","Content-Length":String(result.rows[0].video_size),"Content-Disposition":"attachment; filename=atsh-ad.mp4","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}).send(result.rows[0].video_data);
 }));
-app.get("/api/admin/content-studio/:id",requireAdmin,requirePermission("assistant"),requireRole(...contentStudioRoles),route(async(req,res)=>{
+app.get("/api/admin/content-studio/:id",requireAdmin,requirePermission("assistant"),route(async(req,res)=>{
   if(!contentStudioId(req))return res.status(404).json({error:"المسودة غير موجودة."});
   await pool.query("UPDATE content_studio_drafts SET status='reviewed',production_plan=production_plan-'_jobToken'-'_godotPilot',updated_at=now() WHERE id=$1 AND status='generating' AND updated_at<now()-make_interval(mins => $2::integer)",[req.params.id,contentVideoTimeoutMinutes()]);
   const result=await pool.query("SELECT id,title,source_filename,brief_markdown,production_plan-'_jobToken' AS production_plan,status,video_size,video_generated_at,video_size AS has_video,updated_at FROM content_studio_drafts WHERE id=$1",[req.params.id]);
   if(!result.rowCount)return res.status(404).json({error:"المسودة غير موجودة."});
   const row=result.rows[0];res.json({draft:characterDraftView(row)});
 }));
-app.patch("/api/admin/content-studio/:id",requireAdmin,requirePermission("assistant"),requireRole(...contentStudioRoles),route(async(req,res)=>{
+app.patch("/api/admin/content-studio/:id",requireAdmin,requirePermission("assistant"),route(async(req,res)=>{
   if(!contentStudioId(req))return res.status(404).json({error:"المسودة غير موجودة."});
   const parsed=contentStudioUpdateSchema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"راجع عنوان الخطة ومحتواها والمشاهد قبل الحفظ."});
   const x=parsed.data,plan={...x.productionPlan,approved:false,campaign:{...x.productionPlan.campaign,totalDurationSeconds:x.productionPlan.scenes.reduce((seconds,scene)=>seconds+scene.seconds,0)}};
@@ -1344,7 +1344,7 @@ app.patch("/api/admin/content-studio/:id",requireAdmin,requirePermission("assist
     await client.query("COMMIT");res.json({draft:characterDraftView(updated.rows[0])});
   }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
 }));
-app.post("/api/admin/content-studio/:id/produce",requireAdmin,requirePermission("assistant"),requireRole(...contentStudioRoles),rateLimit({windowMs:60*60*1000,limit:8,standardHeaders:"draft-8",legacyHeaders:false}),route(async(req,res)=>{
+app.post("/api/admin/content-studio/:id/produce",requireAdmin,requirePermission("assistant"),rateLimit({windowMs:60*60*1000,limit:8,standardHeaders:"draft-8",legacyHeaders:false}),route(async(req,res)=>{
   if(!contentStudioId(req))return res.status(404).json({error:"المسودة غير موجودة."});
   if(!process.env.N8N_AD_APPROVED_PLAN_URL||!process.env.N8N_AD_APPROVED_PLAN_TOKEN)return res.status(503).json({error:"ورَك فلو الفيديو غير مهيأة في إعدادات السيرفر."});
   const parsed=contentStudioProduceSchema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"ملف الشعار أو الصوت غير صالح."});
