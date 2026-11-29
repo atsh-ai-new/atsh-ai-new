@@ -51,8 +51,7 @@ const nav: Array<{ id: View; label: string; icon: string }> = [
   { id: "team", label: "إدارة الفريق", icon: "♙" }, { id: "audit", label: "سجل التغييرات", icon: "≡" }
 ];
 const adminGroups: Array<{label:string;views:View[];showChildren?:boolean}>= [
- {label:"نظرة عامة",views:["overview"]},
- {label:"تحليل الزوار",views:["visitor-analytics"]},
+ {label:"نظرة عامة",views:["overview","visitor-analytics"]},
  {label:"المراسلات",views:["messages"]},
  {label:"العملاء",views:["inbox","journey"]},
  {label:"محتوى المنصة",views:["pages","options"],showChildren:true},
