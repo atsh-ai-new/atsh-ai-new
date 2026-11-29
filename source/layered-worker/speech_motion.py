@@ -80,3 +80,20 @@ def mouth_overlay(im,opening):
         factor=_smooth((opening-.065)/.105)
         selected.putalpha(selected.getchannel("A").point(lambda p:round(p*factor)))
     layer=Image.new("RGBA",im.size);layer.paste(selected,(x0,y0));return layer
+
+def phrase_span(track,start,end):
+    """Actual audible bounds of one unmixed line, in scene seconds."""
+    active=[i for i,value in enumerate(track) if value>=.065]
+    if not active:return None
+    return (start+active[0]*STEP)/16000,min(end,start+(active[-1]+1)*STEP)/16000
+
+def phrase_weight(spans,t):
+    """Ease conversational gestures into speech and settle after it.
+
+    Missing spans mean no dialogue was assigned, so an explicit silent
+    explain gesture keeps its original behavior. An assigned but silent
+    line has an empty list and never gesticulates.
+    """
+    if spans is None:return 1.
+    return max((min(_smooth((t-left+.16)/.24),
+                    _smooth((right+.22-t)/.27)) for left,right in spans),default=0.)

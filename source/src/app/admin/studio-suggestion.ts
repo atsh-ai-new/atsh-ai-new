@@ -71,11 +71,14 @@ export function hydrateSuggestion(source:CartoonPlan,brief:Brief,assets:Suggesti
    const art=cast.find(c=>c.id===p.characterId)?.artwork;
    const isSpeaker=s.dialogue.some(d=>d.speakerId===p.characterId);
    const allowed=(g:Placement["gesture"])=>g==="idle"||Boolean(art?.rig||art?.images.some(im=>im.pose===g));
-   const fallbackGesture=isSpeaker&&(i>0||a.shots.length===1)&&allowed("explain")?"explain":"idle";
+   const fallbackGesture=isSpeaker&&allowed("explain")?"explain":"idle";
    // A sprite speaking via talk-open must keep an idle standing pose.
    const gesture=isSpeaker&&!art?.rig?"idle":!useTemplateCamera&&allowed(p.gesture)?p.gesture:fallbackGesture;
-   const canWalk=Boolean(art?.rig||(!isSpeaker&&art?.images.some(im=>im.pose==="walk-a")&&art?.images.some(im=>im.pose==="walk-b")));
-   const requestedWalk=useTemplateCamera?/يمشي|مشي|خطوة/.test(text):p.pose==="walk";
+   const canWalk=Boolean(art?.rig||(art?.images.some(im=>im.pose==="walk-a")&&art?.images.some(im=>im.pose==="walk-b")));
+   // A CTA like «هل نبدأ خطوة جديدة؟» is speech, not choreography.
+   // The free template never invents walking; a prepared visual plan needs an explicit motion cue.
+   const visualOnly=scene.visual||"";
+   const requestedWalk=!useTemplateCamera&&!isSpeaker&&p.pose==="walk"&&/(?:يمشي|تمشي|المشي|يمشون|تمشيان)/.test(visualOnly);
    const action=requestedWalk&&canWalk&&s.placements.length===1?"walk" as const:"stand" as const;
    return {...p,action:art?action:undefined,pose:action,gesture:action==="walk"?"idle" as const:gesture};
   });

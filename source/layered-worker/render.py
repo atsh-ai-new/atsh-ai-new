@@ -4,7 +4,7 @@ from pathlib import Path
 from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from grounded_step import direction, named_cue, slow_cue, reaction_cue, Step
-from speech_motion import aperture, at as aperture_at, mouth_overlay
+from speech_motion import aperture, at as aperture_at, mouth_overlay, phrase_span, phrase_weight
 FPS=25
 WORKSHOP_WIDE_ID="94090b4f-e7fa-4e71-85f8-0ae76861c763"
 CONTACT_PLATES={WORKSHOP_WIDE_ID:"16:9",
@@ -131,7 +131,7 @@ def art_for(character,placement):
         if not frames:raise ValueError("Invalid or unregistered library walk artwork")
         pictures["_library_walk"]=frames
     return pictures,rig
-def rig_frame(rig,size,t,action,gesture,amp):
+def rig_frame(rig,size,t,action,gesture,amp,explain_weight=1.):
     # Common registration canvas, transparent artwork. Rotate disconnected limb layers around artist-specified pivots.
     w,h=size;c=Image.new("RGBA",size)
     walk=action in ("walk","stairs-up","stairs-down")
@@ -141,7 +141,7 @@ def rig_frame(rig,size,t,action,gesture,amp):
     if action=="sit":angles.update({"left-leg":-36,"right-leg":36})
     if gesture=="wave":angles["right-arm"]=-62+g*15
     elif gesture=="point":angles["right-arm"]=-47
-    elif gesture=="explain":angles.update({"left-arm":12+g*8,"right-arm":-17-g*8})
+    elif gesture=="explain":angles.update({"left-arm":(12+g*8)*explain_weight,"right-arm":(-17-g*8)*explain_weight})
     for part in ["left-leg","right-leg","left-arm","torso","right-arm","head","eyes-closed","mouth-open"]:
         if part not in rig:continue
         if part=="mouth-open" and amp<.065:continue
@@ -205,7 +205,7 @@ def resolve_grounded(size,scene,shot,actors,names):
     try:return {p["characterId"]:Step(rig,cue,dimensions,slow=scene["seconds"]>=3 and slow_cue(scene.get("visual")),reaction=reaction)}
     except (KeyError,ValueError):return {}
 
-def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,hold_floor=False):
+def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,hold_floor=False,explain_weight=1.):
     w,h=canvas.size;action=placement.get("action") or placement.get("pose") or "stand";gesture=placement["gesture"];x=SLOTS[placement["position"]]*w;y=h*.87
     if medium:
         x=w*.5+(x-w*.5)*.72
@@ -235,7 +235,7 @@ def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,
     if action=="sit":y+=h*.035
     if not hold_floor:y+=math.sin(t*3)*h*.002
     if rig and action not in ("eat","enter","exit","think","tablet"):
-        body=rig_frame(rig,(max(1,round(height*stand.width/stand.height)),max(1,round(height))),t,action,gesture,amp)
+        body=rig_frame(rig,(max(1,round(height*stand.width/stand.height)),max(1,round(height))),t,action,gesture,amp,explain_weight)
         canvas.alpha_composite(body,(round(x-body.width/2),round(y-body.height)))
     else:
         pose=stand
@@ -404,6 +404,12 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
         box=(camera_window(size,distance,angle,camera_focus(size,actors,shot["dialogue"]) if distance=="close" else (.5,.5))
              if distance=="close" or angle!="front" or distance=="medium" and not medium else None)
         voice_tracks={l["id"]:aperture(v) for l,_,_,v in lines} if any(rig for _,_,rig in actors) else None
+        spoken_spans={}
+        if voice_tracks is not None:
+            for line,start,end,_ in lines:
+                span=phrase_span(voice_tracks[line["id"]],start,end)
+                spoken_spans.setdefault(line["speakerId"],[])
+                if span:spoken_spans[line["speakerId"]].append(span)
         grounded=resolve_grounded(size,scene,shot,actors,{c["id"]:c.get("name","") for c in a["cast"]})
         contacts=contact_shadows(size,scene,shot,actors,grounded)
         props=[(p,img(p["image"]),img(p["stateImage"]) if p.get("stateImage") else None) for p in shot.get("props",[])]
@@ -424,7 +430,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080):
                         height=min(h*p["size"],w*p["size"]*im.height/im.width);place(c,im,w*x,h*p["y"],height)
                 draw_props(False)
                 draw_contacts(c,contacts,t)
-                for p,pics,rig in actors:actor(c,p,pics,rig,speech_at(lines,p["characterId"],t,a["mouthIntensity"],voice_tracks if rig else None),t,scene["seconds"],len(actors),medium,grounded.get(p["characterId"]),hold_floor=bool(contacts) or bool(grounded) and len(actors)==2)
+                for p,pics,rig in actors:actor(c,p,pics,rig,speech_at(lines,p["characterId"],t,a["mouthIntensity"],voice_tracks if rig else None),t,scene["seconds"],len(actors),medium,grounded.get(p["characterId"]),hold_floor=bool(contacts) or bool(grounded) and len(actors)==2,explain_weight=phrase_weight(spoken_spans.get(p["characterId"]),t))
                 draw_props(True)
                 # Medium presentation framing, focused on faces and upper bodies.
                 if legacy_medium:
