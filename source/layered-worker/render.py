@@ -468,7 +468,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                 for p,pics,rig in actors:
                     cid=p["characterId"]
                     opening=speech_at(lines,cid,t,a["mouthIntensity"],voice_tracks if rig else None)
-                    shape=mouth_shape_at(lines,cid,t,automatic_shapes,opening) if rig else None
+                    shape=mouth_shape_at(lines,cid,t,automatic_shapes,opening,frame_seconds=1/FPS) if rig else None
                     actor(c,p,pics,rig,opening,t,scene["seconds"],len(actors),medium,grounded.get(cid),
                           hold_floor=bool(contacts) or bool(grounded) and len(actors)==2,
                           explain_weight=phrase_weight(spoken_spans.get(cid),t),mouth_shape=shape)

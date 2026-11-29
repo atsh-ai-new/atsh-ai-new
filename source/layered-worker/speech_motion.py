@@ -57,7 +57,7 @@ def at(track,index,intensity=1):
     u=f/STEP
     return min(1.,max(0.,(track[j]*(1-u)+(track[j+1] if j+1<len(track) else 0.)*u)*intensity))
 
-def mouth_shape_at(lines,speaker,t,automatic=None,opening=0):
+def mouth_shape_at(lines,speaker,t,automatic=None,opening=0,frame_seconds=0):
     """Authored overrides on the audio-relative clock, never on the subtitle clock."""
     sample=round(t*16000)
     for line,start,end,_ in lines:
@@ -66,8 +66,16 @@ def mouth_shape_at(lines,speaker,t,automatic=None,opening=0):
         manual=next((cue["shape"] for cue in line.get("mouthCues",())
                      if cue["startMs"]<=local<cue["endMs"]),None)
         if manual:return manual
-        proposed=next((cue["shape"] for cue in (automatic or {}).get(line["id"],())
-                       if cue["startMs"]<=local<cue["endMs"]),None)
+        cues=(automatic or {}).get(line["id"],())
+        proposed=next((cue["shape"] for cue in cues if cue["startMs"]<=local<cue["endMs"]),None)
+        # A closure wholly between two frame samples would disappear. Give it
+        # this one frame only; do not extend it into either adjacent frame.
+        if frame_seconds>0 and opening<.80 and proposed!="closed":
+            frame_end=min(end,sample+round(frame_seconds*16000))
+            if any(cue["shape"]=="closed" and
+                   sample<start+16*cue["startMs"]<start+16*cue["endMs"]<=frame_end
+                   for cue in cues):
+                proposed="closed"
         # Non-dialect-specific models can mistake sustained vowels for lip
         # closures. Keep the original aperture on very open/voiced frames.
         return None if proposed=="closed" and opening>=.80 else proposed

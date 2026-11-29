@@ -5,7 +5,7 @@ import os
 import subprocess
 from pathlib import Path
 
-ENGINE = "rhubarb-1.14.0-phonetic-limits-v1"
+ENGINE = "rhubarb-1.14.0-phonetic-limits-v2"
 GROUPS = {"A": "closed", "B": "spread", "E": "round", "F": "round"}
 KNOWN = frozenset("ABCDEFGHX")
 
