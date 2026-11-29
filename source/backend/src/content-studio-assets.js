@@ -56,8 +56,8 @@ function validateCurrentAssetSound(data){
  return null;
 }
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermission,requireRole,roles,route}){
- const auth=[requireAdmin,requirePermission("assistant"),requireRole(...roles)],path="/api/admin/content-studio/assets";
+export function registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermission,route}){
+ const auth=[requireAdmin,requirePermission("assistant")],path="/api/admin/content-studio/assets";
  app.get(path,...auth,route(async(req,res)=>{
   const q=await pool.query(`SELECT id,kind,name,archived,revision,updated_at,
     payload->>'category' AS category,payload->>'locationType' AS "locationType",

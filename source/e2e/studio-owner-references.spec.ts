@@ -33,7 +33,7 @@ test("owner Studio manages private, independent reference angles and outfit draf
  expect((await anonymous.put(path+"/0/0",{data:png,headers:{"Content-Type":"image/png"}})).status()).toBe(401);
  await anonymous.dispose();
  const staffEmail="staff-"+randomUUID()+"@example.test";
- const member=await page.request.post("/api/admin/team",{headers,data:{email:staffEmail,displayName:"Test staff",role:"admin",password}});
+ const member=await page.request.post("/api/admin/team",{headers,data:{email:staffEmail,displayName:"Test staff",role:"admin",password,permissions:{assistant:false}}});
  expect(member.status()).toBe(201);
  const staff=await playwright.request.newContext({baseURL,extraHTTPHeaders:headers});
  expect((await staff.post("/api/admin/login",{data:{email:staffEmail,password}})).ok()).toBeTruthy();

@@ -103,7 +103,7 @@ async function proxy(request: Request, context: RouteContext) {
     const cacheControl = upstream.headers.get("cache-control");
     responseHeaders.set("cache-control", cacheControl ?? "private, no-store");
     for (const cookie of upstream.headers.getSetCookie()) responseHeaders.append("set-cookie", cookie);
-    // Only this opt-in owner route can stream private assets; never buffer its Blend files.
+    // Only this authenticated Studio route can stream private assets; never buffer its Blend files.
     if(stockroom){
       for (const name of ["content-security-policy","referrer-policy","accept-ranges","content-range","content-length"]) {
         const value=upstream.headers.get(name);if(value)responseHeaders.set(name,value);
