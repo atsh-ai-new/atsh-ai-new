@@ -1,0 +1,77 @@
+import {randomUUID} from "node:crypto";
+import {readFile,rename,unlink,writeFile} from "node:fs/promises";
+import {isAbsolute,resolve} from "node:path";
+
+export const studioStockroomPath="/api/admin/studio-stockroom";
+const escape=value=>String(value??"").replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[x]);
+const validFile=/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,110}\.(?:blend|png|txt|json)$/;
+const castIds=["snow","man","rain","female","boy","spring"];
+function readCatalog(raw,allowFull){
+ const m=JSON.parse(raw);
+ const expected=m.releaseChannel==="snow-only"?["snow"]:m.releaseChannel==="snow-karim"?["snow","man"]:allowFull&&m.releaseChannel==="complete"?castIds:[];
+ if(m.scope!=="owner-stockroom"||m.public!==false||!expected.length||!Array.isArray(m.characters)||m.characters.length!==expected.length||!expected.every((id,i)=>m.characters[i]?.id===id))throw Error("Unsafe stockroom catalog");
+ const permitted=new Set();
+ for(const a of m.characters){
+  if(a.autoRenderApproved!==false||!Array.isArray(a.files)||!a.files.length||!Array.isArray(a.views)||!Array.isArray(a.outfits))throw Error("Stockroom entry incomplete");
+  const files=[...a.files,...a.views,...(a.details??[]),...(a.creditFiles??[])];
+  for(const f of files){
+   if(!validFile.test(f.file)||!/^([a-f0-9]{64})$/.test(f.sha256))throw Error("Unsafe catalog asset");
+   permitted.add(f.file);
+  }
+ }
+ return {m,permitted};
+}
+function html(m){
+ const link=f=>studioStockroomPath+"/asset/"+encodeURIComponent(f.file);
+ return '<!doctype html><html dir="rtl" lang="ar"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>مكتبة شخصيات ATSH</title><style>'+
+ 'body{margin:24px auto;max-width:1100px;padding:0 16px;background:#111a2c;color:#eef4ff;font:16px/1.6 system-ui}a{color:#abd9ff}nav li{display:inline-block;margin:5px}.cast{display:grid;grid-template-columns:repeat(auto-fit,minmax(325px,1fr));gap:15px}article{border:1px solid #54657b;background:#1c2b41;border-radius:14px;padding:16px;min-width:0}.views{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:6px}figure{margin:0}img{width:100%;height:auto;display:block;border-radius:7px}small{color:#c8d9f1}</style>'+
+ '<h1>مكتبة شخصيات ATSH AI</h1><p>مكتبة خاصة بصاحب المنصة. ملفات Blender أصلية قابلة للفتح. إتاحة الملف هنا مش معناها اعتماده على محرك الرندر الآلي.</p>'+
+ '<nav aria-label="أقسام المكتبة"><ul>'+m.characters.map(a=>'<li><a href="#'+escape(a.id)+'">'+escape(a.name)+' · '+escape(a.role)+'</a></li>').join("")+'</ul></nav><main class="cast">'+m.characters.map(a=>
+ '<article id="'+escape(a.id)+'"><h2>'+escape(a.name)+' <small>'+escape(a.role)+'</small></h2><p>'+escape(a.note)+'</p><h3>الدولاب</h3><ul>'+a.outfits.map(o=>'<li>'+escape(o.label)+': '+escape(o.status)+'</li>').join("")+'</ul><h3>ملفات Blender</h3><ul>'+
+ a.files.map(f=>'<li><a href="'+link(f)+'">'+escape(f.label)+'</a> <small>('+Math.round(f.bytes/1048576)+' MiB)</small></li>').join("")+
+ '</ul><h3>الزوايا والمعاينات</h3><p>'+escape(a.viewsNote)+'</p><div class="views">'+[...a.views,...(a.details??[])].map(f=>'<figure><a href="'+link(f)+'"><img loading="lazy" src="'+link(f)+'" alt="'+escape(f.label)+'"></a><figcaption>'+escape(f.label)+'</figcaption></figure>').join("")+
+ '</div><p>المصدر والترخيص: <a rel="noreferrer" href="'+escape(a.source)+'">'+escape(a.license)+'</a>'+(a.creditFiles??[]).map(f=>' · <a href="'+link(f)+'">'+escape(f.label)+'</a>').join("")+'</p></article>').join("")+'</main></html>';
+}
+export function registerStudioStockroom(app,{requireAdmin,requireRole,route},{
+ directory=process.env.STUDIO_OWNER_STOCKROOM_DIR,aliasDirectory=process.env.STUDIO_OWNER_STOCKROOM_ALIAS_DIR,allowFull=false
+}={}){
+ if(!directory)return false;
+ if(!isAbsolute(directory)||aliasDirectory&&!isAbsolute(aliasDirectory))throw Error("Stockroom needs absolute release and alias directories");
+ const root=resolve(directory);
+ const auth=[requireAdmin,requireRole("owner")];
+ const headers=res=>res.set({"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"});
+ const baseline=()=>readFile(resolve(root,"manifest.json"),"utf8").then(raw=>readCatalog(raw,allowFull));
+ const isName=value=>typeof value==="string"&&value.length>=1&&value.length<=60&&/^[\p{L}\p{M}\p{N}]+(?:[ .'-][\p{L}\p{M}\p{N}]+)*$/u.test(value);
+ const catalog=async()=>{
+  const result=await baseline();
+  if(aliasDirectory)await Promise.all(result.m.characters.map(async a=>{
+   try{const name=(await readFile(resolve(aliasDirectory,a.id+".txt"),"utf8")).trim();if(isName(name))a.name=name;}
+   catch(e){if(e.code!=="ENOENT")throw e;}
+  }));
+  result.m.canRename=Boolean(aliasDirectory);
+  return result;
+ };
+ app.get(studioStockroomPath,...auth,route(async(_req,res)=>{headers(res); const {m}=await catalog();res.type("html").send(html(m));}));
+ app.get(studioStockroomPath+"/manifest",...auth,route(async(_req,res)=>{headers(res);res.json((await catalog()).m);}));
+ app.patch(studioStockroomPath+"/character/:id",...auth,route(async(req,res)=>{
+  headers(res);
+  if(!aliasDirectory)return res.sendStatus(404);
+  if(!req.is("application/json"))return res.sendStatus(415);
+  const id=req.params.id,a=(await baseline()).m.characters.find(x=>x.id===id);
+  if(!a)return res.sendStatus(404);
+  const name=typeof req.body?.displayName==="string"?req.body.displayName.trim():"";
+  if(Object.keys(req.body??{}).length!==1||!isName(name))return res.status(400).json({error:"اكتب اسم عرض صحيح من 1 إلى 60 حرفًا."});
+  const tmp=resolve(aliasDirectory,".name-"+randomUUID());
+  try{await writeFile(tmp,name+"\n",{mode:0o600,flag:"wx"});await rename(tmp,resolve(aliasDirectory,id+".txt"));}
+  finally{await unlink(tmp).catch(e=>{if(e.code!=="ENOENT")throw e;});}
+  res.json({id,name});
+ }));
+ app.get(studioStockroomPath+"/asset/:file",...auth,route(async(req,res)=>{
+  headers(res);
+  const f=req.params.file;
+  if(!validFile.test(f)||!(await baseline()).permitted.has(f))return res.sendStatus(404);
+  if(!/\.png$/.test(f))res.attachment(f);
+  await new Promise((done,fail)=>res.sendFile(f,{root,dotfiles:"deny",cacheControl:false},error=>error?fail(error):done()));
+ }));
+ return true;
+}
