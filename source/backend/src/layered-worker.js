@@ -2,6 +2,7 @@ import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
 import {voiceAvailable,synthesizeStudioVoice,resolveVoicePerformance} from "./studio-voices.js";
 import {contentVideoTimeoutMinutes} from "./content-video-timeout.js";
 
+export const completeWalk=cycle=>new Set(["contactA","passA","contactB","passB"].map(key=>cycle?.[key]).filter(Boolean)).size===4;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const key=/^[a-f0-9]{64}$/;
 const digest=t=>createHash("sha256").update(t).digest("hex");
@@ -24,7 +25,8 @@ export function layeredInput(plan){
    if(!art.rig&&p.gesture!=="idle"&&!art.images.some(i=>i.pose===p.gesture))throw Error("حركة اليدين تحتاج بطلًا مجهزًا بطبقات التحريك أو اختر استماع.");
    const action=p.action||p.pose||"stand";
    const poses=new Set(art.images.map(i=>i.pose));
-   if(action.startsWith("stairs")||action==="walk"){if(!art.rig&&!(poses.has("walk-a")&&poses.has("walk-b")))throw Error("المشي يحتاج طبقات التحريك أو صورتين للخطوات.");}
+   if(p.walkDirection&&(action!=="walk"||p.outfitId||p.gesture!=="idle"||shot.dialogue.some(l=>l.speakerId===p.characterId)||!completeWalk(art.walkCycles?.[p.walkDirection])))throw Error("المشي من المكتبة يحتاج أربع مراحل مختلفة وعدم الكلام في نفس المشهد.");
+   if(!p.walkDirection&&(action.startsWith("stairs")||action==="walk")){if(!art.rig&&!(poses.has("walk-a")&&poses.has("walk-b")))throw Error("المشي يحتاج طبقات التحريك أو صورتين للخطوات.");}
    if(["sit","enter","exit","eat","think","tablet"].includes(action)&&!poses.has(action)&&!(art.rig&&action==="sit"))throw Error("أضف صورة الوضعية المطلوبة.");
    if(shot.dialogue.some(l=>l.speakerId===c.id)&&!art.rig&&!poses.has("talk-open"))throw Error("أضف وضعية الفم المفتوح للبطل المتكلم أو جهزه بطبقات التحريك.");
   }
