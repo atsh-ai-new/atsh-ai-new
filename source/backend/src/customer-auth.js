@@ -1,3 +1,4 @@
+import {contactPreference,optedInWhatsApp,registerCustomerContactPreference} from "./customer-contact-preferences.js";
 import {MAX_ADDONS_PER_SELECTION,MAX_ADDON_INVOICE_LINES} from "./addon-limits.js";
 import { Router } from 'express';
 import {validCommerceTheme} from './commerce-selection.js';
@@ -32,14 +33,24 @@ export function customerAuthRouter({pool,sendEmail,allowedOrigins=[],priceDraft=
  };
  router.use((req,res,next)=>{if(['POST','PUT','PATCH','DELETE'].includes(req.method)){const origin=req.get('origin');if(!origin||!allowedOrigins.includes(origin))return res.status(403).json({error:'Origin not allowed'});}next();});
  router.post('/register',safe(async(req,res)=>{
-  const p=z.object({name:z.string().trim().min(2).max(120),email:emailSchema,password:passwordSchema,notificationConsent:z.union([z.boolean(),z.enum(['true','false']).transform(v=>v==='true')]).optional().default(false)}).safeParse(req.body);
+  const p=z.object({name:z.string().trim().min(2).max(120),email:emailSchema,password:passwordSchema,notificationConsent:z.union([z.boolean(),z.enum(['true','false']).transform(v=>v==='true')]).optional().default(false),contactPreference:contactPreference.optional()}).safeParse(req.body);
   if(!p.success)return res.status(400).json({error:'بيانات التسجيل غير صحيحة؛ راجع الاسم والبريد وكلمة المرور.'});
   if(!publicUrl||!process.env.BREVO_API_KEY)return res.status(503).json({error:'إنشاء الحسابات بالبريد غير مفعّل بعد: يجب إعداد عنوان الموقع وخدمة إرسال رسائل التأكيد.'});
   const {name,email,password,notificationConsent}=p.data;
+  const whatsapp=optedInWhatsApp(p.data.contactPreference);
+  if(whatsapp.invalid)return res.status(400).json({code:'INVALID_WHATSAPP',error:'اكتب رقم واتساب صحيح أو سيب الاختيار فاضي.'});
   const client=await pool.connect();let token=null;
   try{await client.query('BEGIN');
    const existing=await client.query('SELECT id FROM customer_accounts WHERE email=$1',[email]);
-   if(!existing.rowCount){const passwordHash=await bcrypt.hash(password,12);const inserted=await client.query('INSERT INTO customer_accounts(name,email,password_hash,notification_consent_at) VALUES($1,$2,$3,CASE WHEN $4 THEN now() ELSE NULL END) RETURNING id',[name,email,passwordHash,notificationConsent]);token=await issue(client,inserted.rows[0].id,'verify');await sendLink({email,name,token,purpose:'verify'});}
+   if(!existing.rowCount){
+    const passwordHash=await bcrypt.hash(password,12);
+    const inserted=await client.query('INSERT INTO customer_accounts(name,email,password_hash,notification_consent_at) VALUES($1,$2,$3,CASE WHEN $4 THEN now() ELSE NULL END) ON CONFLICT (email) DO NOTHING RETURNING id',[name,email,passwordHash,notificationConsent]);
+    if(inserted.rowCount){
+     const id=inserted.rows[0].id;
+     if(whatsapp.number)await client.query("INSERT INTO customer_contact_preferences(customer_account_id,whatsapp_number) VALUES($1,$2)",[id,whatsapp.number]);
+     token=await issue(client,id,'verify');await sendLink({email,name,token,purpose:'verify'});
+    }
+   }
    await client.query('COMMIT');
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
   res.status(202).json({message:'If eligible, a verification email has been sent'});
@@ -108,6 +119,7 @@ export function customerAuthRouter({pool,sendEmail,allowedOrigins=[],priceDraft=
   await session(res,id);res.json({customer:{name,email}});
  }));
  const requireCustomer=safe(async(req,res,next)=>{let payload;try{payload=jwt.verify(req.cookies?.[sessionCookie],process.env.JWT_SECRET,{issuer:'atsh-ai-api',audience:'atsh-customer'});}catch{return res.status(401).json({error:'Sign in required'});}const q=await pool.query('SELECT id,name,email,is_active,session_version FROM customer_accounts WHERE id=$1',[payload.sub]);if(!q.rowCount||!q.rows[0].is_active)return res.status(401).json({error:'Session revoked'});if(payload.ver!==undefined&&payload.ver!==q.rows[0].session_version)return res.status(401).json({error:'Session revoked'});req.customer=q.rows[0];next();});
+ registerCustomerContactPreference(router,{pool,requireCustomer,safe});
  router.get('/me',requireCustomer,(req,res)=>res.json({customer:{name:req.customer.name,email:req.customer.email}}));
  // Notifications are scoped to the authenticated customer, never a supplied ID.
  router.get('/notifications',requireCustomer,safe(async(req,res)=>{

@@ -7,6 +7,7 @@ import {useParams,useRouter,useSearchParams} from "next/navigation";
 import { syncCustomerWorkspace, loadGuestWorkspace, type CustomerWorkspace } from "@/lib/customer-workspace";
 import CustomerJourneyHub,{type HubTab} from "@/components/customer-journey-hub";
 import CustomerProjectAcceptance from "@/components/customer-project-acceptance";
+import CustomerContactPreferences,{ManualMessengerOption,OptionalContactHint,WhatsAppPreferenceFields} from "@/components/customer-contact-preferences";
 import NotificationInbox from "@/components/notification-inbox";
 
 type Order={id:string;reference:string;status:string;total:number;currency:string;project_id:string};
@@ -29,6 +30,7 @@ type GoogleApi={accounts:{id:{initialize:(config:{client_id:string;callback:(dat
 declare global {interface Window {google?:GoogleApi}}
 
 export default function CustomerAccount({locale="ar"}:{locale?:"ar"|"en"}){const en=locale==="en";const base=en?"/en":"";const t=(ar:string,english:string)=>en?english:ar;
+ const [contactPreference,setContactPreference]=useState({whatsappNumber:"",whatsappConsent:false});
  const router=useRouter();const authPending=useRef(false);const [signingIn,setSigningIn]=useState(false);
  const {action}=useParams<{action:string}>();const search=useSearchParams();const [email,setEmail]=useState("");const [name,setName]=useState("");const [password,setPassword]=useState("");const [notificationConsent,setNotificationConsent]=useState(false);const [message,setMessage]=useState("");const [deliverables,setDeliverables]=useState<Deliverable[]>([]);const [feedback,setFeedback]=useState<Record<string,string>>({});const [projects,setProjects]=useState<Project[]>([]);const [orders,setOrders]=useState<Order[]>([]);const [quotes,setQuotes]=useState<Quote[]>([]);const [contracts,setContracts]=useState<Contract[]>([]);const [invoices,setInvoices]=useState<Invoice[]>([]);const [invoicePayments,setInvoicePayments]=useState<Record<number,Payment[]>>({}),[openInvoice,setOpenInvoice]=useState<number|null>(null);const [projectId,setProjectId]=useState("");const [accessToken,setAccessToken]=useState("");const googleContainer=useRef<HTMLDivElement>(null);
  const [workspace,setWorkspace]=useState<CustomerWorkspace|null>(null);
@@ -265,7 +267,7 @@ export default function CustomerAccount({locale="ar"}:{locale?:"ar"|"en"}){const
  };
  const loadProjects=useCallback(async()=>{try{const r=await fetch("/api/customer/auth/projects",{credentials:"include",cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();setProjects(d.projects);}catch{setMessage("سجّل الدخول لعرض مشروعاتك");}},[]);
  useEffect(()=>{if(action!=="dashboard"||accountStatus!=="authenticated" )return;const refresh=()=>{if(document.visibilityState==="visible"&&!submitInFlight.current){void loadProjects();void loadDrafts();}};const timer=window.setInterval(refresh,5000);window.addEventListener("focus",refresh);document.addEventListener("visibilitychange",refresh);return()=>{window.clearInterval(timer);window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);};},[action,accountStatus,loadProjects,loadDrafts]);
- const request=useCallback(async(path:string,data:Record<string,string>={})=>{
+ const request=useCallback(async(path:string,data:Record<string,unknown>={})=>{
   const signIn=path==="login"||path==="google";
   if(signIn&&authPending.current)return;
   if(signIn){authPending.current=true;setSigningIn(true);}
@@ -295,16 +297,18 @@ export default function CustomerAccount({locale="ar"}:{locale?:"ar"|"en"}){const
  return <main className={action==="dashboard"?"atsh-account-dashboard":"atsh-account-auth"} lang={locale} dir={en?"ltr":"rtl"} style={{maxWidth:action==="dashboard"?1120:540,margin:action==="dashboard"?"1rem auto":"5rem auto",padding:action==="dashboard"?"clamp(12px,3vw,24px)":24,background:action==="dashboard"?"#f6f8fb":undefined}}>{<a className="atsh-account-brand" href={en?"/en":"/"} aria-label={t("العودة إلى الصفحة الرئيسية","Return to homepage")}><img src="/images/atsh-logo.jpg" alt={t("شعار ATSH AI","ATSH AI logo")}/><span><strong>ATSH <b>AI</b></strong><small>{t("حلول رقمية تصنع فرقًا","Digital solutions that make a difference")}</small></span></a>}{action!=="dashboard"&&<h1>{(en?{"register":"Create an account","login":"Sign in","resend-verification":"Resend verification email","forgot":"Reset password","reset-password":"Choose a new password","verify":"Verify email","dashboard":"My projects"}:({register:"إنشاء حساب",login:"تسجيل الدخول", "resend-verification":"إعادة إرسال تأكيد البريد",forgot:"استعادة كلمة المرور","reset-password":"تعيين كلمة مرور جديدة",verify:"تأكيد البريد",dashboard:"مشروعاتي"} as Record<string,string>))[action]||t("حساب العميل","Customer account")}</h1>}
  {! ["verify","dashboard"].includes(action)&&<form onSubmit={e=>{e.preventDefault();const token=search.get("token")||"";
     const route=({register:"register",login:"login","resend-verification":"verification/resend",forgot:"password/forgot","reset-password":"password/reset"} as Record<string,string>)[action]||"login";
-    const data:Record<string,string>={};
+    const data:Record<string,unknown>={};
     if(action!=="reset-password")data.email=email;
-    if(action==="register"){data.name=name;data.notificationConsent=String(notificationConsent);}
+    if(action==="register"){data.name=name;data.notificationConsent=String(notificationConsent);if(contactPreference.whatsappConsent&&contactPreference.whatsappNumber.trim())data.contactPreference=contactPreference;}
     if(["register","login","reset-password"].includes(action))data.password=password;
     if(action==="reset-password")data.token=token;
     void request(route,data);}}>
+ {action==="register"&&<OptionalContactHint locale={locale}/>}
  {action==="register"&&<label>{t("الاسم","Name")}<input required value={name} onChange={e=>setName(e.target.value)}/></label>}
  {action!=="reset-password"&&<label>{t("البريد الإلكتروني","Email address")}<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label>}
  {["register","login","reset-password"].includes(action)&&<label>{t("كلمة المرور","Password")}<input type="password" minLength={action==="login"?1:12} required value={password} onChange={e=>setPassword(e.target.value)}/></label>}
  {action==="register"&&<label style={{display:"flex",gap:10,alignItems:"flex-start",margin:"14px 0",lineHeight:1.6}}><input type="checkbox" checked={notificationConsent} onChange={e=>setNotificationConsent(e.target.checked)} style={{width:20,height:20,flexShrink:0,marginTop:3}}/><span>{t("أوافق اختياريًا على استقبال إشعارات الرسائل وتحديثات مشاريعي على هذا الجهاز بعد تفعيل الإشعارات. يمكنني إلغاء الاشتراك لاحقًا.","I optionally agree to receive messages and project updates on this device once notifications are enabled. I can opt out later.")}<small style={{display:"block",opacity:.8}}>{t("الموافقة هنا لا تفعّل إشعارات الهاتف تلقائيًا؛ سيُطلب إذن الجهاز بشكل منفصل بعد تسجيل الدخول.","This preference does not enable device push automatically; device permission will be requested separately after sign-in.")}</small></span></label>}
+ {action==="register"&&<><WhatsAppPreferenceFields value={contactPreference} onChange={setContactPreference} locale={locale}/><ManualMessengerOption locale={locale}/></>}
  <button type="submit" disabled={signingIn}>{signingIn?t("جارٍ تسجيل الدخول…","Signing in…"):t("متابعة","Continue")}</button></form>}
  {(action==="login"||action==="register")&&<><p><Link href={`${base}/account/login`}>{t("لدي حساب · تسجيل الدخول","Already have an account? Sign in")}</Link> · <Link href={`${base}/account/register`}>{t("إنشاء حساب جديد","Create a new account")}</Link> · <Link href={`${base}/account/forgot`}>{t("نسيت كلمة المرور؟","Forgot password?")}</Link> · <Link href={`${base}/account/resend-verification`}>{t("إعادة إرسال التأكيد","Resend confirmation")}</Link></p><div ref={googleContainer} aria-label={t("تسجيل الدخول باستخدام Google","Sign in with Google")}/></>}
  {action==="dashboard"&&accountStatus!=="authenticated"&&<section style={{background:"white",border:"1px solid #dce5ee",borderRadius:16,padding:20}}>
@@ -314,6 +318,7 @@ export default function CustomerAccount({locale="ar"}:{locale?:"ar"|"en"}){const
   </section>}
  {action==="dashboard"&&accountStatus==="authenticated"&&<>
  <div style={{display:"flex",justifyContent:"flex-end",marginBottom:10}}><NotificationInbox customer /></div>
+ <CustomerContactPreferences locale={locale}/>
  <CustomerJourneyHub locale={locale} active={hubTab} onTab={setHubTab} draftCount={projectDrafts.length} projectCount={projects.length} orderCount={orders.length} quoteCount={quotes.length} contractCount={contracts.length} invoiceCount={invoices.length} deliveryCount={deliverables.length}
   currentProject={selectedProjectDraft?(()=>{const project=projectDrafts.find(d=>d.id===selectedProjectDraft);return project?{title:project.title,sectorName:project.draft?.sectorName,id:project.id,revision:project.revision}:undefined})():undefined}
   currentPreviewStatus={selectedProjectDraft&&previewVersions.length?previewVersions[0].approval_status:undefined}

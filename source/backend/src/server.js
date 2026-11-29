@@ -1,3 +1,5 @@
+import {registerAdminProjectContact} from "./customer-contact-preferences.js";
+import {registerUnifiedJourneyMessages} from "./unified-journey-messages.js";
 import {defaultStudioVoices,studioCairoVoiceIds,retiredStudioVoiceMessage} from "./studio-sound-policy.js";
 import { registerStudioStockroom } from "./studio-stockroom.js";
 import {MAX_ADDONS_PER_SELECTION,MAX_ADDON_INVOICE_LINES} from "./addon-limits.js";
@@ -74,6 +76,9 @@ await pool.query(await readFile(new URL("../db/schema.sql", import.meta.url), "u
 await pool.query(await readFile(new URL("../db/commercial_stage12.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/commercial_stage13.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/customer_auth_stage15.sql", import.meta.url), "utf8"));
+await pool.query(await readFile(new URL("../db/customer_notification_consent_20261123.sql", import.meta.url), "utf8"));
+await pool.query(await readFile(new URL("../db/customer_contact_preferences.sql", import.meta.url), "utf8"));
+await pool.query(await readFile(new URL("../db/unified_journey_message_dispatch.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/customer_auth_stage16.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/customer_commercial_stage18.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/delivery_control_stage20.sql", import.meta.url), "utf8"));
@@ -196,11 +201,11 @@ async function requireAdmin(req,res,next) {
 const requireRole = (...roles) => (req,res,next) => roles.includes(req.admin?.role) ? next() : res.status(403).json({error:"Insufficient permissions"});
 const requirePermission = key => (req,res,next) => hasPermission(req.admin?.role, req.admin?.permissions, key) ? next() : res.status(403).json({error:"Insufficient permissions"});
 const escapeHtml = value => value.replace(/[&<>"']/g, character => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[character]);
-async function sendTransactionalEmail({to,toName,subject,textContent}) {
+async function sendTransactionalEmail({to,toName,subject,textContent},profile) {
   if(!process.env.BREVO_API_KEY)return false;
-  const senderEmail=process.env.BREVO_SENDER_EMAIL||"info@atsh-ai.com";
-  const senderName=process.env.BREVO_SENDER_NAME||"ATSH AI";
-  const replyTo=process.env.BREVO_REPLY_TO||"sales@atsh-ai.com";
+  const senderEmail=profile?.email||process.env.BREVO_SENDER_EMAIL||"info@atsh-ai.com";
+  const senderName=profile?.name||process.env.BREVO_SENDER_NAME||"ATSH AI";
+  const replyTo=profile?.email||process.env.BREVO_REPLY_TO||"sales@atsh-ai.com";
   const greeting=toName?`مرحبًا ${escapeHtml(toName)}،`:"مرحبًا،";
   const htmlContent=`<div dir="rtl" style="font-family:Arial,sans-serif;line-height:1.9;color:#203958"><p>${greeting}</p><p>${escapeHtml(textContent).replace(/\r?\n/g,"<br>")}</p><p>ATSH AI</p></div>`;
   const response=await fetch("https://api.brevo.com/v3/smtp/email",{
@@ -212,6 +217,13 @@ async function sendTransactionalEmail({to,toName,subject,textContent}) {
   if(!response.ok){console.error(JSON.stringify({event:"transactional_email_rejected",status:response.status}));throw new Error("تعذر على خدمة البريد قبول الرسالة.");}
   return true;
 }
+
+// Enable the dedicated customer email identities only after the verified sender is activated by operations.
+registerUnifiedJourneyMessages(app,{pool,requireAdmin,requireCustomers:requirePermission("customers"),route,
+ appendAdminProjectMessage,
+ enabled:profile=>Boolean(process.env.BREVO_API_KEY&&(profile==="support"?process.env.ATSH_SUPPORT_EMAIL_VERIFIED:process.env.ATSH_SALES_EMAIL_VERIFIED)==="true"),
+ sendEmail:sendTransactionalEmail,
+});
 
 // Session reads and authenticated project drafts must not consume the login quota.
 // Keep brute-force protection per account and client network, not one quota for every
@@ -288,6 +300,7 @@ app.delete("/api/admin/journey/projects/:id",requireAdmin,requirePermission("cus
   await client.query("COMMIT");res.json({deleted:true});
  }catch(e){await client.query("ROLLBACK");if(e.code==="23503")return res.status(409).json({error:"المشروع مرتبط بسجلات أخرى ولا يمكن حذفه نهائيًا. استخدم الأرشفة لإخفائه من المشروعات النشطة."});throw e;}finally{client.release();}
 }));
+registerAdminProjectContact(app,{pool,requireAdmin,requireCustomers:requirePermission("customers"),route});
 app.get("/api/admin/journey/projects",requireAdmin,requirePermission("customers"),route(async(_req,res)=>{
  const result=await pool.query("SELECT id,customer_name,customer_email,template_id,status,created_at,updated_at,customer_approved_at,admin_approved_at FROM customer_journey_projects WHERE status <> 'archived' ORDER BY created_at DESC LIMIT 100");
  res.json({projects:result.rows});
@@ -315,26 +328,34 @@ app.post("/api/admin/journey/projects/:id/messages",requireAdmin,(req,res,next)=
  const client=await pool.connect();
  try{
   await client.query("BEGIN");
-  const project=await client.query("SELECT id,customer_account_id,status FROM customer_journey_projects WHERE id=$1 FOR UPDATE",[req.params.id]);
-  if(!project.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Project not found"});}
-  if(project.rows[0].status==="archived"){await client.query("ROLLBACK");return res.status(409).json({error:"Archived project cannot receive messages"});}
-  const result=await client.query("INSERT INTO customer_journey_messages(project_id,actor,body) VALUES($1,'admin',$2) RETURNING id,actor,body,created_at",[req.params.id,parsed.data.body]);
+  const result=await appendAdminProjectMessage(client,req.params.id,parsed.data.body);
+  if(result.error){await client.query("ROLLBACK");return res.status(result.status).json({error:result.error});}
+  await client.query("COMMIT");
+  res.status(201).set("Cache-Control","private, no-store").json({message:result.message});
+ }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
+}));
+
+// Shared by the existing in-platform chat and confirmed multichannel replies.
+async function appendAdminProjectMessage(client,projectId,body,expectedAccountId){
+  const project=await client.query("SELECT id,customer_account_id,status FROM customer_journey_projects WHERE id=$1 FOR UPDATE",[projectId]);
+  if(!project.rowCount)return {status:404,error:"Project not found"};
+  if(project.rows[0].status==="archived")return {status:409,error:"Archived project cannot receive messages"};
+  if(expectedAccountId!==undefined&&project.rows[0].customer_account_id!==expectedAccountId)return {status:409,error:"Customer link changed"};
+  const result=await client.query("INSERT INTO customer_journey_messages(project_id,actor,body) VALUES($1,'admin',$2) RETURNING id,actor,body,created_at",[projectId,body]);
   if(project.rows[0].customer_account_id){
-   await queueJourneyEvent(client,"journey.admin_message",`journey.admin_message:${result.rows[0].id}`,{projectId:req.params.id,messageId:result.rows[0].id,customerAccountId:project.rows[0].customer_account_id});
+   await queueJourneyEvent(client,"journey.admin_message",`journey.admin_message:${result.rows[0].id}`,{projectId:projectId,messageId:result.rows[0].id,customerAccountId:project.rows[0].customer_account_id});
    // In-app notification shares the message transaction; do not block existing
    // customer messaging until the additive notification migration is applied.
    const notificationSchema=await client.query("SELECT to_regclass('public.platform_notifications') AS table_name");
    if(notificationSchema.rows[0].table_name){
     await client.query(
      "INSERT INTO platform_notifications(recipient_type,recipient_id,project_id,event_type,title,body,target_path) VALUES('customer',$1,$2,'journey.admin_message',$3,$4,$5)",
-     [project.rows[0].customer_account_id,req.params.id,"رسالة جديدة من الإدارة",parsed.data.body.slice(0,300),"/account/dashboard"]
+     [project.rows[0].customer_account_id,projectId,"رسالة جديدة من الإدارة",body.slice(0,300),"/account/dashboard"]
     );
    }
   }
-  await client.query("COMMIT");
-  res.status(201).set("Cache-Control","private, no-store").json({message:result.rows[0]});
- }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
-}));
+  return {message:result.rows[0]};
+}
 
 // Each team member can see only their own assignments; owner sees the whole queue.
 async function assignedChatAccess(req,res,next){
