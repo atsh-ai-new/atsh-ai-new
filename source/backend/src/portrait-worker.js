@@ -1,5 +1,6 @@
 import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
-import {synthesizeStudioVoice} from "./studio-voices.js";
+import {requireCurrentStudioSound} from "./studio-sound-policy.js";
+import {synthesizeStudioCairoVoice} from "./studio-voices.js";
 import {validWebp} from "./content-studio-assets.js";
 import {contentVideoTimeoutMinutes} from "./content-video-timeout.js";
 
@@ -15,6 +16,7 @@ function configured(){
 }
 // This initial AI mode deliberately does not silently discard custom scene layers.
 export function portraitInput(plan){
+  requireCurrentStudioSound(plan?.animation);
   const a=plan?.animation,scene=plan?.scenes?.[0],shot=a?.shots?.[0],c=a?.cast?.[0],line=shot?.dialogue?.[0];
   const image=c?.artwork?.images?.find(i=>i.pose==="stand")?.image;
   if(plan?.scenes?.length!==1||a?.shots?.length!==1||a?.cast?.length!==1||shot?.placements?.length!==1||
@@ -31,7 +33,7 @@ export function portraitInput(plan){
   return {image,seconds:scene.seconds,start:line.start,speechVolume:a.speechVolume,voice:{text:line.text,pronunciation:line.pronunciation||"",pitch,speed,intonation,...(voiceId?{voiceId}:{})}};
 }
 export const portraitCancelSQL="UPDATE content_studio_drafts SET status='reviewed',updated_at=now(),production_plan=(production_plan-'_jobToken'-'_jobProgress'-'_rendererJobId'-'_cancelRequested')||jsonb_build_object('_productionError','character_cancelled') WHERE id=$1 AND status='generating' AND production_plan->>'_jobProgress' IN ('portrait_queued','portrait_running') RETURNING id";
-async function synthesize(input){return (await synthesizeStudioVoice(input.voice)).toString("base64");}
+async function synthesize(input){return (await synthesizeStudioCairoVoice(input.voice)).toString("base64");}
 export function registerPortraitRoutes(app,{pool,auth,route,rateLimit,auditChange}){
   let lastSeen=0;
   const base="/api/admin/content-studio",integration="/api/integrations/portrait-worker";

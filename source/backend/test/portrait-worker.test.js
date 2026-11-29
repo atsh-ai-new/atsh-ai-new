@@ -6,14 +6,14 @@ import {portraitInput,workerAuthorized,registerPortraitRoutes,portraitCancelSQL}
 const secret="a".repeat(64), id="00000000-0000-4000-8000-000000000001";
 // Minimal dimension-valid WebP header; no decode occurs in the backend.
 const b=Buffer.alloc(30); b.write("RIFF",0);b.writeUInt32LE(22,4);b.write("WEBPVP8X",8);const image=b.toString("base64");
-const valid=()=>({scenes:[{seconds:8,caption:"",motion:"static"}],animation:{cast:[{id:"c",artwork:{images:[{pose:"stand",image}]},voice:{engine:"tiny-ar-msa",pitch:0,speed:1,intonation:1}}],shots:[{sceneIndex:0,placements:[{characterId:"c",pose:"stand"}],dialogue:[{speakerId:"c",text:"مرحبًا",pronunciation:"",start:.3}]}],music:false,subtitles:false,speechVolume:1}});
+const valid=()=>({scenes:[{seconds:8,caption:"",motion:"static"}],animation:{cast:[{id:"c",artwork:{images:[{pose:"stand",image}]},voice:{engine:"tiny-ar-msa",voiceId:"egyptian-female",pitch:0,speed:1,intonation:1}}],shots:[{sceneIndex:0,placements:[{characterId:"c",pose:"stand"}],dialogue:[{speakerId:"c",text:"مرحبًا",pronunciation:"",start:.3}]}],music:false,subtitles:false,speechVolume:1}});
 test("only a scoped authenticated workstation can access the queue",()=>{
   assert.equal(workerAuthorized("Bearer "+secret,secret),true);
   for(const x of ["",secret,"Bearer "+"b".repeat(64),"Bearer x",null])assert.equal(workerAuthorized(x,secret),false);
   assert.equal(workerAuthorized("Bearer "+secret,""),false);
 });
-test("portrait payload preserves the photo, timing and local voice settings",()=>{
-  assert.deepEqual(portraitInput(valid()),{image,seconds:8,start:.3,speechVolume:1,voice:{text:"مرحبًا",pronunciation:"",pitch:0,speed:1,intonation:1}});
+test("portrait payload preserves the photo, timing and explicit Cairo voice settings",()=>{
+  assert.deepEqual(portraitInput(valid()),{image,seconds:8,start:.3,speechVolume:1,voice:{text:"مرحبًا",pronunciation:"",pitch:0,speed:1,intonation:1,voiceId:"egyptian-female"}});
 });
 test("unsupported layers, motion, multiple faces in the plan, and invalid timing fail explicitly",()=>{
   for(const mutate of [p=>p.animation.cast.push(p.animation.cast[0]),p=>p.scenes[0].caption="عنوان",p=>p.animation.music=true,p=>p.animation.subtitles=true,p=>p.animation.shots[0].props=[{}],p=>p.animation.shots[0].artwork={},p=>p.animation.shots[0].placements[0].pose="walk",p=>p.animation.shots[0].dialogue[0].text="x",p=>p.animation.shots[0].dialogue[0].start=8,p=>p.animation.cast[0].artwork.images[0].image="bad"]){const p=valid();mutate(p);assert.throws(()=>portraitInput(p));}

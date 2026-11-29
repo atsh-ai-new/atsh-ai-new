@@ -1,6 +1,8 @@
+import {isStudioCairoVoice,retiredStudioVoiceMessage,studioCairoVoiceIds} from "./studio-sound-policy.js";
 import {z} from "zod";
 export const voiceIds=["local-msa","egyptian-male","egyptian-male-2","egyptian-female","egyptian-female-2","egyptian-child-male","egyptian-child-female","egyptian-teen-male","egyptian-teen-female","alexandrian-male","alexandrian-female","alexandrian-child-male","alexandrian-child-female","alexandrian-teen-male","alexandrian-teen-female","saidi-male","saidi-female","saidi-child-male","saidi-child-female","saidi-teen-male","saidi-teen-female","saudi-male","saudi-female","gulf-male","gulf-female"];
-export const voiceIdSchema=z.enum(voiceIds);
+export const voiceIdSchema=z.enum(voiceIds); // Stored project compatibility only.
+export const studioCairoVoiceSchema=z.enum(studioCairoVoiceIds);
 const delivery={
  horror:{speed:.88,pitch:-1.35,intonation:.90},
  action:{speed:1.12,pitch:.8,intonation:1.12},
@@ -47,8 +49,8 @@ export function voiceCatalog(){
  const ids=configuredIds();
  return voiceIds.map(id=>({id,available:id==="local-msa"?local:external&&ids.has(id)}));
 }
-export async function onlineVoiceCatalog(){
- const catalog=voiceCatalog();
+export async function onlineVoiceCatalog(ids=voiceIds){
+ const catalog=voiceCatalog().filter(v=>ids.includes(v.id));
  if(!catalog.some(v=>v.id!=="local-msa"&&v.available))return catalog;
  let installed=null,provisional=new Set();
  try{
@@ -58,6 +60,12 @@ export async function onlineVoiceCatalog(){
   if(r.ok){const data=await r.json();if(Array.isArray(data.voices))installed=new Set(data.voices);if(Array.isArray(data.provisional))provisional=new Set(data.provisional);}
  }catch{}
  return catalog.map(v=>v.id==="local-msa"||!v.available?v:{...v,available:installed?.has(v.id)===true,verified:installed!==null,provisional:provisional.has(v.id)});
+}
+export async function onlineStudioCairoCatalog(){return onlineVoiceCatalog(studioCairoVoiceIds);}
+export function studioCairoVoiceAvailable(id){return isStudioCairoVoice(id)&&voiceAvailable(id);}
+export async function synthesizeStudioCairoVoice(input){
+ if(!isStudioCairoVoice(input?.voiceId))throw Error(retiredStudioVoiceMessage);
+ return synthesizeStudioVoice(input);
 }
 export function voiceAvailable(id){return voiceCatalog().some(v=>v.id===(id||"local-msa")&&v.available);}
 export async function synthesizeStudioVoice(input){

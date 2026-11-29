@@ -1,3 +1,4 @@
+import {studioAudioAllowed,studioApprovedAudioHashes,isStudioCairoVoice,retiredStudioAudioMessage,retiredStudioVoiceMessage} from "./studio-sound-policy.js";
 import {z} from "zod";
 import {voiceIdSchema} from "./studio-voices.js";
 
@@ -46,6 +47,14 @@ export const assetSchema=z.discriminatedUnion("kind",[
 ,
  z.object({kind:z.literal("music"),name:z.string().trim().min(1).max(80),category:z.enum(["music","effect"]),images:z.array(heroImage).length(0),audio:audioData}).strict()
 ]).superRefine((asset,ctx)=>{if(asset.kind==="music")return;if(asset.kind!=="hero"){if(asset.kind!=="background"&&asset.locationType)ctx.addIssue({code:"custom",message:"تصنيف المكان للخلفيات فقط"});if(!asset.images.some(i=>i.pose==="stand"))ctx.addIssue({code:"custom",message:"أضف الصورة الأساسية"});if(asset.kind==="background"&&asset.images.length!==1)ctx.addIssue({code:"custom",message:"الخلفية صورة واحدة"});}else{if(!asset.images.length&&!asset.referenceAngles?.length)ctx.addIssue({code:"custom",message:"أضف مرجع زاوية أو صورة وضعية"});const size=[asset,...(asset.outfits||[])].reduce((n,a)=>n+a.images.reduce((m,i)=>m+i.image.length,0)+(a.rig||[]).reduce((m,i)=>m+i.image.length,0),0);const refs=[...(asset.referenceAngles||[]),...(asset.accessories||[]),...(asset.outfits||[]).flatMap(o=>o.referenceAngles||[])].reduce((n,a)=>n+a.image.length,0);const walking=[...Object.values(asset.walkCycles||{}),...Object.values(asset.handCycles||{})].flatMap(frames=>Object.values(frames)).reduce((n,image)=>n+(image?.length||0),0);if(size+refs+walking>3400000)ctx.addIssue({code:"custom",message:"حجم أصل الشخصية أكبر من الحد المسموح"});}});
+const audioLibraryHashes=Object.entries(studioApprovedAudioHashes).map(([hash,v])=>`${v.category}:${hash}`);
+const eligibleAudioSQL="kind<>'music' OR ((payload->>'category')||':'||encode(sha256(convert_to(COALESCE(payload->>'audio',''),'UTF8')),'hex')) = ANY($1::text[])";
+const restoreAudioSQL=eligibleAudioSQL.replace('$1','$3');
+function validateCurrentAssetSound(data){
+ if(data.kind==="music"&&!studioAudioAllowed(data.audio,data.category))return retiredStudioAudioMessage;
+ if(data.kind==="hero"&&data.voice?.voiceId!==undefined&&!isStudioCairoVoice(data.voice.voiceId))return retiredStudioVoiceMessage;
+ return null;
+}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermission,requireRole,roles,route}){
  const auth=[requireAdmin,requirePermission("assistant"),requireRole(...roles)],path="/api/admin/content-studio/assets";
@@ -53,7 +62,7 @@ export function registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermissi
   const q=await pool.query(`SELECT id,kind,name,archived,revision,updated_at,
     payload->>'category' AS category,payload->>'locationType' AS "locationType",
     (kind<>'hero' OR COALESCE((payload->'images') @> '[{"pose":"stand"}]'::jsonb,false)) AS "renderReady"
-    FROM content_studio_assets ORDER BY archived,updated_at DESC LIMIT 200`);
+    FROM content_studio_assets WHERE ${eligibleAudioSQL} ORDER BY archived,updated_at DESC LIMIT 200`,[audioLibraryHashes]);
   res.json({assets:q.rows,capabilities:{motionFrames:true}});
  }));
  app.get(path+"/:id/thumbnail",...auth,route(async(req,res)=>{
@@ -75,10 +84,11 @@ export function registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermissi
  app.get(path+"/:id",...auth,route(async(req,res)=>{
   if(!uuid.test(req.params.id))return res.status(404).end();
   const q=await pool.query("SELECT id,kind,name,payload,archived,revision FROM content_studio_assets WHERE id=$1",[req.params.id]);
-  if(!q.rowCount)return res.status(404).end();res.json({asset:q.rows[0]});
+  if(!q.rowCount||(q.rows[0].kind==="music"&&!studioAudioAllowed(q.rows[0].payload?.audio,q.rows[0].payload?.category)))return res.status(404).end();res.json({asset:q.rows[0]});
  }));
  app.post(path,...auth,route(async(req,res)=>{
   const p=assetSchema.safeParse(req.body);if(!p.success)return res.status(400).json({error:"راجع اسم الأصل والصور والوضعيات."});
+  const soundError=validateCurrentAssetSound(p.data);if(soundError)return res.status(400).json({error:soundError});
   const c=await pool.connect();try{await c.query("BEGIN");await c.query("LOCK TABLE content_studio_assets IN SHARE ROW EXCLUSIVE MODE");
    const count=await c.query("SELECT count(*)::int AS n FROM content_studio_assets");if(count.rows[0].n>=200){await c.query("ROLLBACK");return res.status(409).json({error:"المكتبة ممتلئة. احذف أصلًا غير مستخدم."});}
    const r=await c.query("INSERT INTO content_studio_assets(kind,name,payload) VALUES($1,$2,$3::jsonb) RETURNING id,kind,name,archived,revision",[p.data.kind,p.data.name,JSON.stringify(p.data)]);await c.query("COMMIT");res.status(201).json({asset:r.rows[0]});
@@ -87,11 +97,12 @@ export function registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermissi
  app.patch(path+"/:id",...auth,route(async(req,res)=>{
   if(!uuid.test(req.params.id))return res.status(404).end();
   const p=assetSchema.safeParse(req.body);if(!p.success)return res.status(400).json({error:"راجع بيانات الأصل."});
+  const soundError=validateCurrentAssetSound(p.data);if(soundError)return res.status(400).json({error:soundError});
   const r=await pool.query("UPDATE content_studio_assets SET name=$2,payload=$3::jsonb,revision=revision+1,updated_at=now() WHERE id=$1 AND kind=$4 RETURNING id,kind,name,archived,revision",[req.params.id,p.data.name,JSON.stringify(p.data),p.data.kind]);if(!r.rowCount)return res.status(404).end();res.json({asset:r.rows[0]});
  }));
  app.post(path+"/:id/archive",...auth,route(async(req,res)=>{
   if(!uuid.test(req.params.id)||typeof req.body?.archived!=="boolean")return res.status(400).end();
-  const r=await pool.query("UPDATE content_studio_assets SET archived=$2,updated_at=now() WHERE id=$1 RETURNING id",[req.params.id,req.body.archived]);if(!r.rowCount)return res.status(404).end();res.json({ok:true});
+  const r=await pool.query(`UPDATE content_studio_assets SET archived=$2,updated_at=now() WHERE id=$1 AND ($2::boolean OR (${restoreAudioSQL})) RETURNING id`,[req.params.id,req.body.archived,audioLibraryHashes]);if(!r.rowCount)return res.status(404).end();res.json({ok:true});
  }));
  app.delete(path+"/:id",...auth,route(async(req,res)=>{
   if(!uuid.test(req.params.id))return res.status(404).end();
