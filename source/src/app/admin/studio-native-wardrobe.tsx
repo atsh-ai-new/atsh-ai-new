@@ -1,12 +1,13 @@
 "use client";
 import {useEffect,useState,type FormEvent} from "react";
+import {StudioReferenceImages} from "./studio-reference-images";
 import {voiceNames} from "./studio-voices";
 import type {VoiceId} from "./cartoon-plan";
 
 const base="/api/admin/studio-stockroom";
 type File={file:string;label:string;angle?:number};
-type Entry={id:string;name:string;role:string;note:string;caireneVoiceId?:VoiceId;outfits:{label:string;status:string}[];views:File[];cameraSlots?:number[];viewsNote:string;details?:File[];files:File[];autoRenderApproved:false;source:string;license:string;creditFiles?:File[]};
-type Catalog={characters:Entry[];canRename:boolean};
+type Entry={id:string;name:string;role:string;note:string;caireneVoiceId?:VoiceId;outfits:{label:string;status:string}[];views:File[];cameraSlots?:number[];referenceCover?:string|null;viewsNote:string;details?:File[];files:File[];autoRenderApproved:false;source:string;license:string;creditFiles?:File[]};
+type Catalog={characters:Entry[];canRename:boolean;canEditReferences?:boolean};
 const fileUrl=(f:File)=>base+"/asset/"+encodeURIComponent(f.file);
 const sections={angles:"الزوايا",wardrobe:"الملابس",poses:"الأوضاع",motions:"الحركات",walking:"المشي",hands:"حركة الإيدين",accessories:"الإكسسوارات",voice:"الصوت"} as const;
 type Section=keyof typeof sections;
@@ -19,6 +20,7 @@ function Pictures({files}: {files:File[]}) {
 export function NativeWardrobe({compact=false,onUseVoice,voiceDisabled,initialSection="angles"}:{compact?:boolean;onUseVoice?:(id:VoiceId)=>void;voiceDisabled?:boolean;initialSection?:Section}){
  const [catalog,setCatalog]=useState<Catalog|null>(null),[disabled,setDisabled]=useState(false),[error,setError]=useState(""),[ok,setOk]=useState(""),[open,setOpen]=useState(!compact);
  const [selected,setSelected]=useState(""),[section,setSection]=useState<Section>(initialSection);
+ const setReferenceCover=(id:string,url:string|null)=>setCatalog(prev=>prev?{...prev,characters:prev.characters.map(a=>a.id===id?{...a,referenceCover:url}:a)}:prev);
  const a=catalog?.characters.find(c=>c.id===selected)??catalog?.characters[0];
  useEffect(()=>{
   if(!open)return;
@@ -52,16 +54,16 @@ export function NativeWardrobe({compact=false,onUseVoice,voiceDisabled,initialSe
  <p>اختار شخصية عشان تفتح دولابها. ملفات المجسّمات بتتفتح في Blender، وعرضها هنا مش تفعيل للرندر الآلي.</p>
  {status}{ok&&<p role="status">{ok}</p>}
  {catalog&&<div style={{...columns,gridTemplateColumns:"repeat(auto-fill,minmax(min(100%, 150px),1fr))"}} aria-label="بطاقات الشخصيات">
- {catalog.characters.map(c=>{const f=cover(c);return <button key={c.id} type="button" className="button button-outline" aria-pressed={a?.id===c.id} onClick={()=>setSelected(c.id)} style={{display:"grid",gap:8,justifyItems:"stretch",textAlign:"start"}}>
- {f?<img alt={"معاينة "+c.name} loading="eager" width={240} height={175} src={fileUrl(f)} style={{width:"100%",height:175,objectFit:"contain",borderRadius:8,background:"#e8edf3"}}/>:<span style={{minHeight:110,display:"grid",placeItems:"center"}}>المعاينة داخل Blender</span>}
+ {catalog.characters.map(c=>{const f=cover(c),src=c.referenceCover??(f?fileUrl(f):null);return <button key={c.id} type="button" className="button button-outline" aria-pressed={a?.id===c.id} onClick={()=>setSelected(c.id)} style={{display:"grid",gap:8,justifyItems:"stretch",textAlign:"start"}}>
+ {src?<img alt={"معاينة "+c.name} loading="eager" width={240} height={175} src={src} style={{width:"100%",height:175,objectFit:"contain",borderRadius:8,background:"#e8edf3"}}/>:<span style={{minHeight:110,display:"grid",placeItems:"center"}}>المعاينة داخل Blender</span>}
  <strong>{c.name}</strong><small>{c.role}</small></button>;})}
  </div>}
  {a&&<article aria-label={"دولاب "+a.name}><h4>{a.name} · الدولاب</h4>
  <nav className="cartoon-mode" aria-label="أقسام دولاب الشخصية" style={{flexWrap:"wrap"}}>
  {(Object.keys(sections) as Section[]).map(k=><button type="button" key={k} className={section===k?"active":""} aria-pressed={section===k} onClick={()=>setSection(k)}>{sections[k]}</button>)}
  </nav>
- {section==="angles"&&<><p>{a.viewsNote}</p><Pictures files={a.views}/>{a.cameraSlots&&<p>{a.cameraSlots.length} زوايا محفوظة في ملف Blender.</p>}</>}
- {section==="wardrobe"&&<ul>{a.outfits.map(o=><li key={o.label}><strong>{o.label}</strong>: {o.status}</li>)}</ul>}
+ {section==="angles"&&<><p>{a.viewsNote}</p>{catalog?.canEditReferences?<StudioReferenceImages key={a.id+"-angles"} id={a.id} view="angles" onBaseImagesChange={url=>setReferenceCover(a.id,url)}/>:<Pictures files={a.views}/>}{a.cameraSlots&&<p>{a.cameraSlots.length} زوايا محفوظة في ملف Blender.</p>}</>}
+ {section==="wardrobe"&&<><ul>{a.outfits.map(o=><li key={o.label}><strong>{o.label}</strong>: {o.status}</li>)}</ul>{catalog?.canEditReferences&&<StudioReferenceImages key={a.id+"-wardrobe"} id={a.id} view="wardrobe" onBaseImagesChange={url=>setReferenceCover(a.id,url)}/>}</>}
  {section==="poses"&&<><p>الوضعيات المحفوظة متاحة في الملف الأصلي.</p><Pictures files={detailsFor(a,/قعد|جلوس|وضعية|sit|pose/i)}/></>}
  {section==="motions"&&<><p>{a.note}</p><Pictures files={detailsFor(a,/مشي|حركة|walk|sit|pose/i)}/></>}
  {section==="walking"&&<><p>افتح ملف الشخصية لتراجع حركة المشي المحفوظة.</p><Pictures files={detailsFor(a,/مشي|خطوة|walk/i)}/></>}

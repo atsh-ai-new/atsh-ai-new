@@ -1231,7 +1231,8 @@ function openAiResponseText(data){
   return text;
 }
 registerStudioAssetRoutes(app,{pool,requireAdmin,requirePermission,requireRole,roles:contentStudioRoles,route});
-registerStudioStockroom(app,{requireAdmin,requireRole,route});
+if(process.env.STUDIO_OWNER_STOCKROOM_DIR)await pool.query(await readFile(new URL("../db/studio_owner_references.sql",import.meta.url),"utf8"));
+registerStudioStockroom(app,{requireAdmin,requireRole,route,pool});
 // The frozen pilot stays in a hidden Studio review, never in the platform publishing queue.
 app.use("/api/admin/content-studio/:id",(req,res,next)=>{
  if(studioCinemaProtectedDraftId()!==req.params.id.toLowerCase())return next();

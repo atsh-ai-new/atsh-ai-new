@@ -1,3 +1,4 @@
+import {registerStudioOwnerReferences,sourceRoute} from "./studio-owner-references.js";
 import {randomUUID} from "node:crypto";
 import {readFile,rename,unlink,writeFile} from "node:fs/promises";
 import {isAbsolute,resolve} from "node:path";
@@ -70,7 +71,7 @@ function html(m){
  '</ul><h3>الزوايا والمعاينات</h3><p>'+escape(a.viewsNote)+'</p><div class="views">'+[...a.views,...(a.details??[])].map(f=>'<figure><a href="'+link(f)+'"><img loading="lazy" src="'+link(f)+'" alt="'+escape(f.label)+'"></a><figcaption>'+escape(f.label)+'</figcaption></figure>').join("")+
  '</div><p>المصدر والترخيص: <a rel="noreferrer" href="'+escape(a.source)+'">'+escape(a.license)+'</a>'+(a.creditFiles??[]).map(f=>' · <a href="'+link(f)+'">'+escape(f.label)+'</a>').join("")+'</p></article>').join("")+'</main></html>';
 }
-export function registerStudioStockroom(app,{requireAdmin,requireRole,route},{
+export function registerStudioStockroom(app,{requireAdmin,requireRole,route,pool},{
  directory=process.env.STUDIO_OWNER_STOCKROOM_DIR,aliasDirectory=process.env.STUDIO_OWNER_STOCKROOM_ALIAS_DIR,locationDirectory=process.env.STUDIO_OWNER_LOCATION_DIR,allowFull=process.env.STUDIO_OWNER_ENABLE_FULL_CAST==="1"
 }={}){
  if(!directory&&!locationDirectory)return false;
@@ -79,6 +80,7 @@ export function registerStudioStockroom(app,{requireAdmin,requireRole,route},{
  const auth=[requireAdmin,requireRole("owner")];
  const headers=res=>res.set({"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"});
  const baseline=()=>readFile(resolve(root,"manifest.json"),"utf8").then(raw=>readCatalog(raw,allowFull));
+ if(root&&pool)registerStudioOwnerReferences(app,{pool,base:studioStockroomPath,baseline,auth,route,headers});
  const placeCatalog=()=>readFile(resolve(locationRoot,"locations.json"),"utf8").then(readLocations);
  const isName=value=>typeof value==="string"&&value.length>=1&&value.length<=60&&/^[\p{L}\p{M}\p{N}]+(?:[ .'-][\p{L}\p{M}\p{N}]+)*$/u.test(value);
  const catalog=async()=>{
@@ -88,6 +90,15 @@ export function registerStudioStockroom(app,{requireAdmin,requireRole,route},{
    catch(e){if(e.code!=="ENOENT")throw e;}
   }));
   result.m.canRename=Boolean(aliasDirectory);
+  result.m.canEditReferences=Boolean(pool);
+  if(pool){
+   const {rows}=await pool.query(`SELECT DISTINCT ON (character_id) character_id,angle,revision FROM studio_owner_reference_images
+    WHERE slot=0 AND angle IN (0,45) AND character_id=ANY($1::text[]) ORDER BY character_id,angle DESC`,[result.m.characters.map(a=>a.id)]);
+   for(const a of result.m.characters){
+    const cover=rows.find(row=>row.character_id===a.id);
+    if(cover)a.referenceCover=sourceRoute(studioStockroomPath,a.id,0,cover.angle)+"?v="+cover.revision;
+   }
+  }
   return result;
  };
  app.get(studioStockroomPath,...auth,route(async(_req,res)=>{headers(res);if(!root)return res.sendStatus(404);const {m}=await catalog();res.type("html").send(html(m));}));
