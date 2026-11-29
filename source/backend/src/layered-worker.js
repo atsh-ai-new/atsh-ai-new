@@ -105,13 +105,14 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
    await c.query("COMMIT");res.status(202).json({status:"generating",progress:"layered_queued"});
   }catch(e){await c.query("ROLLBACK");throw e;}finally{c.release();}
  }));
- app.post(api+"/claim",limit(),authenticate,route(async(req,res)=>{
+ const claimJobs=godotLane=>route(async(req,res)=>{
   const configuredCinema=studioCinemaConfig();
   const cinemaClaim=req.body?.cinemaManifest,godotClaim=req.body?.godotPilot;
   const godotTitle=studioGodotPilotTitle();
   const supportsMouthCues=req.body?.mouthCues===true;
   const supportsShotCache=req.body?.shotCache===true;
-  if(godotClaim!==undefined){
+  if((godotClaim!==undefined)!==godotLane)return res.status(409).end();
+  if(godotLane){
    if(godotClaim!==true||cinemaClaim!==undefined||!godotTitle||!supportsMouthCues||req.body?.shotCache!==false)return res.status(409).end();
    godotSeenAt=Date.now();lastGodotTitle=godotTitle;
   }else if(cinemaClaim!==undefined){
@@ -136,7 +137,11 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
   const keys=keepPreview?previewVoiceKeys(plan.animation):null;
   const scope=keys&&Object.values(keys).every(Boolean)?digest(JSON.stringify([row.id,row.updated_by])):null;
   res.json({id:row.id,jobToken:token,plan,...(scope?{previewCacheScope:scope,previewVoiceKeys:keys}:{})});
- }));
+ });
+ // A rollback to an older backend returns 404 here rather than letting the
+ // canary worker claim an unrelated ordinary job from the legacy endpoint.
+ app.post(api+"/claim",limit(),authenticate,claimJobs(false));
+ app.post(api+"/godot-claim",limit(),authenticate,claimJobs(true));
  app.post(api+"/heartbeat",limit(),authenticate,route(async(req,res)=>{
   const {id,jobToken,stage}=req.body||{};
   if(typeof id!=="string"||!uuid.test(id)||!key.test(jobToken||"")||!["layered_running","layered_voices","layered_rendering"].includes(stage))return res.status(400).end();

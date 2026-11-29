@@ -39,7 +39,7 @@ test("Godot pilot claim is disjoint from ordinary and cinema, still voices, and 
  }
  const post=(path,body={},headers)=>api(path,"POST",json,JSON.stringify(body),headers);
  const queue=(id,body={})=>post(admin+id+"/layered",body);
- const claim=(body={})=>post(worker+"claim",body,authorization);
+ const claim=(body={})=>post(worker+(body.godotPilot===undefined?"claim":"godot-claim"),body,authorization);
  const godot={godotPilot:true,mouthCues:true,shotCache:false};
  const metadata=id=>pool.query("SELECT status,production_plan FROM content_studio_drafts WHERE id=$1",[id]).then(r=>r.rows[0]);
  try{
@@ -63,7 +63,9 @@ test("Godot pilot claim is disjoint from ordinary and cinema, still voices, and 
   }
   const login=await post("/api/admin/login",{email:owner,password:pass});
   assert.equal(login.status,200);cookie=login.headers.get("set-cookie").split(";")[0];
-  assert.equal((await post(worker+"claim",godot,{})).status,401);
+  assert.equal((await post(worker+"godot-claim",godot,{})).status,401);
+  assert.equal((await post(worker+"claim",godot,authorization)).status,409);
+  assert.equal((await post(worker+"godot-claim",{mouthCues:true},authorization)).status,409);
   assert.equal((await queue(ids.godot,{godotPilot:false})).status,503);
   assert.equal((await claim({...godot,shotCache:true})).status,409);
   assert.equal((await claim({...godot,mouthCues:false})).status,409);
