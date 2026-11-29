@@ -544,4 +544,4 @@ const catalog:Starter[]= [
     ]
   }
 ];
-export function starterArtwork():Starter[]{return catalog.filter(a=>a.kind!=="hero"||a.category==="animal");}
+export function starterArtwork():Starter[]{return catalog;}
