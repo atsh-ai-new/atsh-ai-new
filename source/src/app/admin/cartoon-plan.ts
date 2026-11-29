@@ -58,7 +58,7 @@ export type AudioSnapshot={id:string;revision:number;audio:string};
 export type AssetEffectSource={kind:"hero";characterId:string;assetId:string}|{kind:"prop";assetId:string};
 export type SceneEffect=AudioSnapshot&{autoSource?:AssetEffectSource};
 export type Shot={sceneIndex:number;background:"studio"|"office"|"technology";placements:Placement[];dialogue:Dialogue[];artwork?:SceneArtwork;props?:PropArtwork[];screenTexts?:ScreenText[];effect?:SceneEffect};
-export const cameraDistances={wide:"بعيدة · المكان والجسم بالكامل",medium:"متوسطة · من الخصر لفوق",close:"قريبة · تركيز على أول متكلم"} as const;
+export const cameraDistances={wide:"بعيدة · المكان والجسم بالكامل",medium:"متوسطة · من الخصر لفوق",close:"قريبة · تركيز على أول متكلم أو بطل في الكادر"} as const;
 export const cameraAngles={front:"أمام",left:"إطار من الشمال",right:"إطار من اليمين",high:"إطار من أعلى",low:"إطار من أسفل"} as const;
 export type CameraDistance=keyof typeof cameraDistances;
 export type CameraAngle=keyof typeof cameraAngles;
@@ -93,11 +93,16 @@ export function localPlan(b:Brief):CartoonPlan{
  const shots:Shot[]=scenes.map((s,i)=>({sceneIndex:i,background:b.background,placements:cast.map((c,j)=>({characterId:c.id,position:slot(cast.length,j),expression:i===0?"curious":"happy",gesture:j===i%cast.length?"explain":"idle",pose:i===0&&cast.length===1?"walk":"stand"})),dialogue:[{id:newId("l"),speakerId:cast[i%cast.length].id,text:i===count-1?spoken(b.cta,selected[i][2]):i===count-2?spoken(b.benefit,selected[i][2]):selected[i][2],pronunciation:"",start:.3}]}));
  return {version:1,approved:false,title:b.product.trim().slice(0,180),campaign:{objective:"إعلان تعريفي أو ترويجي",audience:b.audience.slice(0,240),keyMessage:b.benefit.slice(0,240),tone:"واضح ودود",format:"9:16",totalDurationSeconds:scenes.reduce((n,s)=>n+s.seconds,0)},brand:{palette:"",logoPlacement:"",logoRules:""},concept:"إعلان كرتوني عن "+b.product+" — "+(b.benefit||"تقديم الخدمة بصورة مختصرة"),voiceover:"",musicAndSound:"موسيقى محلية خفيفة وحوار عربي",cta:b.cta.slice(0,28),scenes,postProduction:"مراجعة الحوار وتوقيت الجمل ثم التصدير الرأسي",openQuestions:[],productionChecklist:["تأكيد الفكرة","مراجعة الشخصيات والحوار","اعتماد الإنتاج"],animation:{version:1,mode:"cartoon",cast,shots,subtitles:true,music:true,musicVolume:.12,speechVolume:1,mouthIntensity:1}};
 }
+export const editorialShotLimit=6;
+export const editorialDurationLimit=32;
 export function validateCartoon(p:CartoonPlan):string[]{
  const err:string[]=[];const a=p.animation;const slots={"left":.18,"center-left":.38,"center":.5,"center-right":.62,"right":.82};
+ const shotLimit=a.renderer==="layers-v1"?editorialShotLimit:4;
+ if(p.scenes.length>shotLimit||p.scenes.length!==a.shots.length)err.push("راجع عدد اللقطات وترتيبها.");
+ if(p.scenes.reduce((n,s)=>n+s.seconds,0)>editorialDurationLimit)err.push("مجموع مدد اللقطات ما يزيدش عن 32 ثانية.");
  if(p.title.trim().length<2)err.push("اكتب اسم الحملة.");
  if(a.cast.some(c=>!c.name.trim())||new Set(a.cast.map(c=>c.name.trim())).size!==a.cast.length)err.push("أسماء الشخصيات يجب أن تكون مختلفة.");
- for(let i=0;i<p.scenes.length;i++){const s=p.scenes[i],shot=a.shots[i];if(!shot){err.push("مشهد بلا حركة.");continue}const pre=new Set(shot.placements.map(q=>q.characterId)),pos=shot.placements.map(q=>slots[q.position]).sort((x,y)=>x-y);if(!pre.size||pos.some((v,k)=>k>0&&v-pos[k-1]<.15))err.push("المشهد "+(i+1)+": وزّع الشخصيات دون تداخل.");if(!shot.dialogue.length||shot.dialogue.some(l=>!pre.has(l.speakerId)||!l.text.trim()||/[A-Za-z]/.test(l.pronunciation||l.text)||l.start>=s.seconds-.1||l.start<0)||new Set(shot.dialogue.map(l=>l.start)).size!==shot.dialogue.length)err.push("المشهد "+(i+1)+": راجع المتكلم والنطق العربي والتوقيت.");}
+ for(let i=0;i<p.scenes.length;i++){const s=p.scenes[i],shot=a.shots[i];if(!shot){err.push("مشهد بلا حركة.");continue}const pre=new Set(shot.placements.map(q=>q.characterId)),pos=shot.placements.map(q=>slots[q.position]).sort((x,y)=>x-y);if((a.renderer!=="layers-v1"&&!pre.size)||pre.size!==shot.placements.length||pos.some((v,k)=>k>0&&v-pos[k-1]<.15))err.push("المشهد "+(i+1)+": وزّع الشخصيات دون تداخل.");if((a.renderer!=="layers-v1"&&!shot.dialogue.length)||shot.dialogue.some(l=>!pre.has(l.speakerId)||!l.text.trim()||/[A-Za-z]/.test(l.pronunciation||l.text)||l.start>=s.seconds-.1||l.start<0)||new Set(shot.dialogue.map(l=>l.start)).size!==shot.dialogue.length)err.push("المشهد "+(i+1)+": راجع المتكلم والنطق العربي والتوقيت.");if(a.renderer==="layers-v1"&&!pre.size&&!shot.artwork&&!shot.props?.length&&!shot.screenTexts?.length&&!s.caption.trim())err.push("المشهد "+(i+1)+": أضف صورة أو عنصر أو نص ظاهر للقطة من غير شخصيات.");}
  for(const s of a.shots)for(const l of s.dialogue){
   if(l.mouthCues?.some((c,i)=>!Number.isInteger(c.startMs)||!Number.isInteger(c.endMs)||c.startMs<0||c.endMs-c.startMs<40||c.endMs>Math.round((p.scenes[s.sceneIndex].seconds-l.start)*1000)||(i>0&&c.startMs<l.mouthCues![i-1].endMs)))err.push("راجع ترتيب وتوقيت أشكال الفم في المشهد "+(s.sceneIndex+1)+".");
  }
@@ -150,4 +155,49 @@ export function singleScriptPlan(character:Character,input:string,seconds:number
  ],animation:{...plan.animation,renderer:"layers-v1",music:false,subtitles:false,cast:[character],shots:[
    {...plan.animation.shots[0],artwork:options.artwork,placements:[{characterId:character.id,position:"center",expression:"neutral",gesture:"idle",pose:"stand",action:"stand"}],dialogue:[l]}
  ]}};
+}
+
+// Board reflects picture decisions before rendering; its times are cut-relative.
+export function editorialRows(plan: CartoonPlan){
+ let start=0;
+ return plan.scenes.map((scene,i)=>{
+  const shot=plan.animation.shots[i];
+  const end=start+scene.seconds;
+  const cast=shot.placements.map(p=>plan.animation.cast.find(c=>c.id===p.characterId)?.name).filter(Boolean);
+  const mode:"dialogue"|"reaction"|"insert"=shot.dialogue.length?"dialogue":cast.length&&shot.artwork?.mode!=="full"?"reaction":"insert";
+  const row={index:i,start,end,cast,mode,camera:sceneCamera(scene.camera),intent:scene.script.trim()||scene.visual.trim(),dialogue:[...shot.dialogue].sort((a,b)=>a.start-b.start).map(line=>({start:start+line.start,speaker:plan.animation.cast.find(c=>c.id===line.speakerId)?.name,text:line.text}))};
+  start=end;
+  return row;
+ });
+}
+
+export function editorialClock(seconds: number){
+ const tenths=Math.round(seconds*10);
+ const whole=Math.floor(tenths/10);
+ return String(Math.floor(whole/60)).padStart(2,"0")+":"+String(whole%60).padStart(2,"0")+(tenths%10?"."+tenths%10:"");
+}
+
+function setEditorialSequence(plan: CartoonPlan, scenes: Scene[], shots: Shot[]): CartoonPlan{
+ return {...plan,scenes,campaign:{...plan.campaign,totalDurationSeconds:scenes.reduce((sum,scene)=>sum+scene.seconds,0)},animation:{...plan.animation,shots:shots.map((s,i)=>({...s,sceneIndex:i}))}};
+}
+
+export function moveEditorialShot(plan: CartoonPlan,index: number,direction: -1|1): CartoonPlan{
+ const next=index+direction;
+ if(plan.animation.renderer!=="layers-v1"||!Number.isInteger(index)||index<0||index>=plan.scenes.length||next<0||next>=plan.scenes.length||plan.animation.shots.length!==plan.scenes.length)return plan;
+ const reorder=<T>(items:T[])=>{
+  const copy=items.slice();
+  [copy[next],copy[index]]=[copy[index],copy[next]];
+  return copy;
+ };
+ return setEditorialSequence(plan,reorder(plan.scenes),reorder(plan.animation.shots));
+}
+
+export function insertEditorialCutaway(plan: CartoonPlan,index: number): CartoonPlan{
+ const prior=plan.animation.shots[index];
+ if(plan.animation.renderer!=="layers-v1"||!Number.isInteger(index)||!prior||plan.scenes.length>=editorialShotLimit||plan.scenes.reduce((n,s)=>n+s.seconds,0)+3>editorialDurationLimit||plan.scenes.length!==plan.animation.shots.length)return plan;
+ const scene: Scene={seconds:3,visual:"لقطة تفصيلية من غير حوار",characters:"",lighting:plan.scenes[index].lighting,script:"",caption:"",motion:"static",camera:"wide",props:"",sound:""};
+ // Carry only the shared background. No actor, spoken line, effect, or composited plate is copied.
+ const artwork=prior.artwork?.mode==="background"?prior.artwork:undefined;
+ const shot: Shot={sceneIndex:index+1,background:prior.background,placements:[],dialogue:[],artwork};
+ return setEditorialSequence(plan,[...plan.scenes.slice(0,index+1),scene,...plan.scenes.slice(index+1)],[...plan.animation.shots.slice(0,index+1),shot,...plan.animation.shots.slice(index+1)]);
 }
