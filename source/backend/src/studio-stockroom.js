@@ -8,11 +8,13 @@ const validFile=/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,110}\.(?:blend|png|txt|json)$/;
 const castIds=["snow","man","rain","female","boy","spring"];
 function readCatalog(raw,allowFull){
  const m=JSON.parse(raw);
- const expected=m.releaseChannel==="snow-only"?["snow"]:m.releaseChannel==="snow-karim"?["snow","man"]:allowFull&&m.releaseChannel==="complete"?castIds:[];
+ const releaseCast=new Map([["snow-only",["snow"]],["snow-karim",["snow","man"]],["spring-only",["spring"]],["snow-karim-spring",["snow","man","spring"]]]);
+ const expected=releaseCast.get(m.releaseChannel)??(allowFull&&m.releaseChannel==="complete"?castIds:[]);
  if(m.scope!=="owner-stockroom"||m.public!==false||!expected.length||!Array.isArray(m.characters)||m.characters.length!==expected.length||!expected.every((id,i)=>m.characters[i]?.id===id))throw Error("Unsafe stockroom catalog");
  const permitted=new Set();
  for(const a of m.characters){
   if(a.autoRenderApproved!==false||!Array.isArray(a.files)||!a.files.length||!Array.isArray(a.views)||!Array.isArray(a.outfits))throw Error("Stockroom entry incomplete");
+  if(a.cameraSlots!==undefined&&(!Array.isArray(a.cameraSlots)||a.cameraSlots.length!==8||!a.cameraSlots.every((v,i)=>v===i*45)))throw Error("Invalid embedded camera slots");
   const files=[...a.files,...a.views,...(a.details??[]),...(a.creditFiles??[])];
   for(const f of files){
    if(!validFile.test(f.file)||!/^([a-f0-9]{64})$/.test(f.sha256))throw Error("Unsafe catalog asset");
