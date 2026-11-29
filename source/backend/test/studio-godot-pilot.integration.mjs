@@ -45,6 +45,7 @@ test("Godot pilot claim is disjoint from ordinary and cinema, still voices, and 
  try{
   await pool.query("DELETE FROM owner_password_overrides WHERE id=1");
   child=spawn(process.execPath,["src/server.js"],{env:{...process.env,PORT:String(port),ADMIN_EMAIL:owner,ADMIN_PASSWORD_HASH:await bcrypt.hash(pass,4),
+   CHARACTER_SERVICE_URL:"http://127.0.0.1:1",CHARACTER_SERVICE_TOKEN:"legacy-routing-must-not-use",
    CHARACTER_DIALECT_SERVICE_URL:"http://127.0.0.1:"+speech.address().port,CHARACTER_DIALECT_SERVICE_TOKEN:"ci-local-voice-only",CHARACTER_DIALECT_VOICES:JSON.stringify([voice.voiceId]),LAYERED_WORKER_TOKEN:workerToken,
    STUDIO_GODOT_PILOT_TITLE:title,STUDIO_CINEMA_DRAFT_ID:ids.cinema,STUDIO_CINEMA_PLAN_SHA256:cinemaPlanDigest(plan),STUDIO_CINEMA_MANIFEST_SHA256:manifest},
    stdio:["ignore","ignore","pipe"]});
@@ -77,7 +78,8 @@ test("Godot pilot claim is disjoint from ordinary and cinema, still voices, and 
    assert.equal((await metadata(ids[kind])).production_plan._godotPilot,undefined);
   }
   assert.equal((await claim({cinemaManifest:manifest})).status,204);
-  assert.equal((await queue(ids.ordinary,{godotPilot:true,title,_godotPilot:true})).status,202);
+  const queuedOrdinary=await queue(ids.ordinary,{godotPilot:true,title,_godotPilot:true});
+  assert.equal(queuedOrdinary.status,202,await queuedOrdinary.text());
   assert.equal((await queue(ids.cinema)).status,202);
   assert.equal((await queue(ids.godot)).status,202);
   assert.equal((await metadata(ids.godot)).production_plan._godotPilot,true);
