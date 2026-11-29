@@ -29,7 +29,7 @@ function pickHeroOrder(assets:SuggestionAsset[],context:string){
  const animal=/حيوان|قط(?:ة|ط)|كلب|أرنب|حصان|بطة/.test(context);
  return assets.filter(x=>x.kind==="hero"&&heroReady(x)).sort((a,b)=>Number((b.category==="animal")===animal)-Number((a.category==="animal")===animal));
 }
-export function hydrateSuggestion(source:CartoonPlan,brief:Brief,assets:SuggestionAsset[],performance:string[],useTemplateCamera:boolean,selected:CartoonPlan["animation"]["cast"]=[]){
+export function hydrateSuggestion(source:CartoonPlan,brief:Brief,assets:SuggestionAsset[],performance:string[],useTemplateCamera:boolean,selected:CartoonPlan["animation"]["cast"]=[],selectedBackground?:SuggestionAsset){
  const ready=assets.filter(x=>!x.archived&&x.renderReady!==false),context=[brief.product,brief.benefit,source.concept].join(" ");
  const heroes=pickHeroOrder(ready,context),names=new Set<string>();
  const cast=source.animation.cast.map((c,i)=>{
@@ -53,6 +53,7 @@ export function hydrateSuggestion(source:CartoonPlan,brief:Brief,assets:Suggesti
   const camera=useTemplateCamera?sceneCameraValue(distance[i%4],angles[i%4]):sceneCameraValue(old.distance,old.angle);
   return {...s,camera,visual:useTemplateCamera?["قدم البطل والمكان، ووضح الهدف من أول جملة.","ركز على المشكلة أو الميزة أثناء الشرح.","قرّب على المتكلم وقت الجملة الرئيسية.","ارجع للكادر الواسع وختّم بدعوة واضحة."][source.scenes.length===1?3:(i===source.scenes.length-1?3:i)%4]:s.visual||"لقطة ثابتة",characters:cast.map(c=>c.name).join("، ")};
  });
+ if(selectedBackground&&(selectedBackground.kind!=="background"||selectedBackground.archived||selectedBackground.renderReady===false||!selectedBackground.payload.images[0]?.image))throw Error("الخلفية المختارة مش جاهزة. اختار خلفية تانية من المكتبة.");
  const background=ready.filter(x=>x.kind==="background"&&x.payload.images.length);
  const sounds=ready.filter(x=>x.kind==="music"&&x.category==="effect"&&x.payload.audio);
  const music=ready.find(x=>x.kind==="music"&&x.category!=="effect"&&x.payload.audio&&/هاد|خفيف|calm|soft/i.test(x.name));
@@ -63,7 +64,7 @@ export function hydrateSuggestion(source:CartoonPlan,brief:Brief,assets:Suggesti
   const scene=scenes[s.sceneIndex]||scenes[i];
   const text=[scene.visual,scene.script,...s.dialogue.map(d=>d.text)].join(" ");
   const loc=locationRules.find(([,re])=>re.test(text))?.[0]||locationRules.find(([,re])=>re.test(context))?.[0];
-  const bg=choose(background.filter(x=>x.locationType===loc),i)||choose(background.filter(x=>x.locationType===brief.background),i)||choose(background.filter(x=>!x.locationType||x.locationType==="other"),i);
+  const bg=selectedBackground||choose(background.filter(x=>x.locationType===loc),i)||choose(background.filter(x=>x.locationType===brief.background),i)||choose(background.filter(x=>!x.locationType||x.locationType==="other"),i);
   const effect=effectRules.find(([re])=>re.test(text)||(i===0&&re.test(context)));
   const sound=effect?sounds.find(x=>effect[1].test(x.name)):undefined;
   const placements=s.placements.map(p=>{
@@ -86,6 +87,7 @@ export function hydrateSuggestion(source:CartoonPlan,brief:Brief,assets:Suggesti
  // Do not generate an unrenderable suggestion merely by attaching optional media.
  for(const s of [...shots].reverse())if(alreadyOver(plan))delete s.effect;
  if(alreadyOver(plan))delete plan.animation.musicTrack;
+ if(selectedBackground&&alreadyOver(plan))throw Error("الخطة كبيرة مع الخلفية المختارة. اختار خلفية أخف أو مدة أقصر.");
  for(const s of [...shots].reverse())if(alreadyOver(plan))delete s.artwork;
  return plan;
 }
