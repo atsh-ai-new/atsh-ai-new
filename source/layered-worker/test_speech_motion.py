@@ -1,8 +1,8 @@
 import math,unittest
 from array import array
 from PIL import Image,ImageDraw
-from speech_motion import aperture,at,mouth_overlay,mouth_shape_at,phrase_span,phrase_weight
-from render import rig_frame,speech_at
+from speech_motion import aperture,at,mouth_overlay,mouth_shape_at,phrase_span,phrase_weight,speech_beats,delivery_pose
+from render import actor,rig_frame,speech_at
 def signal():
     data=array("h")
     for n in range(16000):
@@ -50,6 +50,43 @@ class SpeechMotion(unittest.TestCase):
         t=.95
         active=rig_frame(rig,size,t,"stand","explain",.8,phrase_weight([span],t))
         self.assertNotEqual(active.tobytes(),rig_frame(rig,size,t,"stand","idle",.8).tobytes())
+    def test_emphasis_tracks_phrases_not_the_animation_clock(self):
+        track=[0.0]*260
+        track[32:64]=[.35]*32
+        track[42:51]=[.88]*9
+        track[138:178]=[.35]*40
+        track[156:165]=[.91]*9
+        peaks=speech_beats(track,8000,49600)
+        self.assertEqual(peaks,(.96,2.10))
+        self.assertEqual(speech_beats([0.]*200,0,32000),())
+        self.assertEqual(delivery_pose(peaks,1.55),(0.,0.,0.))
+        r=delivery_pose(peaks,peaks[0]);self.assertGreater(abs(r[1]),4*abs(r[0]))
+        self.assertLess(r[2],0)
+        self.assertLess(abs(delivery_pose(peaks,peaks[1])[1]),abs(r[1]))
+        self.assertEqual(tuple(round(b-a,4) for a,b in zip(peaks,speech_beats(track,9600,51200))),(.1,.1))
+
+    def test_speech_moves_upper_body_without_lifting_the_feet(self):
+        size=(90,120)
+        def patch(box,color):
+            im=Image.new("RGBA",size);ImageDraw.Draw(im).rectangle(box,fill=color);return im
+        stand=patch((27,14,65,112),"gray")
+        leg=patch((38,68,46,111),"green")
+        arm=patch((56,38,63,74),"blue")
+        head=patch((34,18,57,39),"red")
+        rig={"left-leg":(leg,.47,.57),"right-arm":(arm,.65,.34),"head":(head,.5,.31)}
+        p={"action":"stand","position":"center","gesture":"explain"}
+        def shot(t):
+            im=Image.new("RGBA",(200,300))
+            actor(im,p,{"stand":stand},rig,.3,t,4,1,spoken_pose=delivery_pose((1.,),t))
+            return im
+        left,active,right=(shot(t) for t in (.4,1,1.5))
+        self.assertEqual(left.tobytes(),right.tobytes())
+        self.assertNotEqual(left.tobytes(),active.tobytes())
+        def foot(im):
+            return [i for i,p in enumerate(im.crop((0,230,200,300)).get_flattened_data()) if p==(0,128,0,255)]
+        self.assertTrue(foot(left))
+        self.assertEqual(foot(left),foot(active))
+
     def test_authored_shapes_are_speaker_and_audio_relative(self):
         line={"id":"a","speakerId":"n","mouthCues":[{"shape":"closed","startMs":80,"endMs":160},{"shape":"round","startMs":160,"endMs":340}]}
         rows=[(line,8000,11200,signal())]

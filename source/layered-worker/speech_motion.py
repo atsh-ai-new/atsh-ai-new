@@ -130,3 +130,47 @@ def phrase_weight(spans,t):
     if spans is None:return 1.
     return max((min(_smooth((t-left+.16)/.24),
                     _smooth((right+.22-t)/.27)) for left,right in spans),default=0.)
+
+# Versioned separately so a preview cannot silently reuse old acting frames.
+PERFORMANCE_ENGINE = "dialogue-beats-v1"
+
+def speech_beats(track,start,end):
+    """Sparse acoustic emphasis cues (seconds), calculated once per WAV.
+
+    Gaps shorter than 180 ms belong to the same breath group. Pick at most
+    two cues per long group, not one gesture per syllable or a frame-time loop.
+    """
+    groups=[]
+    for i,value in enumerate(track):
+        if value<.12:continue
+        if not groups or i-groups[-1][1]>18:groups.append([i,i])
+        else:groups[-1][1]=i
+    beats=[]
+    for a,b in groups:
+        if b-a<8:continue
+        windows=[(a,b)] if b-a<132 else [(a,a+int((b-a)*.43)),(a+int((b-a)*.57),b)]
+        for lo,hi in windows:
+            # Leave room around the onset and release; use local area rather
+            # than a single loud sample. In a tie prefer the group's middle.
+            p=max(range(lo+(hi-lo)//6,hi-(hi-lo)//6+1),
+                  key=lambda i:(sum(track[max(a,i-4):min(b+1,i+5)]),-abs(i-(lo+hi)/2)))
+            t=(start+p*STEP)/16000
+            if t>=end/16000 or (beats and t-beats[-1]<.46):continue
+            beats.append(t)
+    return tuple(beats)
+
+def delivery_pose(beats,t):
+    """Lead arm, supporting arm and head accents without changing the stance."""
+    left=right=head=0.
+    for i,peak in enumerate(beats):
+        if not peak-.19<t<peak+.31:continue
+        lift=min(_smooth((t-peak+.19)/.19),_smooth((peak+.31-t)/.31))
+        settle=min(_smooth((t-peak+.075)/.10),_smooth((peak+.19-t)/.165))
+        # Keep a consistent dominant hand; quieter alternate accents use a
+        # smaller variation, rather than mirrored simultaneous arm swings.
+        if i%2==0:
+            right=max(right,lift);left=max(left,lift*.21)
+        else:
+            right=max(right,lift*.58);left=max(left,lift*.42)
+        head=max(head,settle)
+    return (10*left,-22*right,-1.3*head)

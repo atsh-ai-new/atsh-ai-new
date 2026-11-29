@@ -6,7 +6,7 @@ from pathlib import Path
 from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from grounded_step import direction, named_cue, slow_cue, reaction_cue, Step
-from speech_motion import aperture, at as aperture_at, mouth_overlay, mouth_shape_at, phrase_span, phrase_weight
+from speech_motion import aperture, at as aperture_at, mouth_overlay, mouth_shape_at, phrase_span, phrase_weight, speech_beats, delivery_pose, PERFORMANCE_ENGINE
 FPS=25
 WORKSHOP_WIDE_ID="94090b4f-e7fa-4e71-85f8-0ae76861c763"
 CONTACT_PLATES={WORKSHOP_WIDE_ID:"16:9",
@@ -133,7 +133,7 @@ def art_for(character,placement):
         if not frames:raise ValueError("Invalid or unregistered library walk artwork")
         pictures["_library_walk"]=frames
     return pictures,rig
-def rig_frame(rig,size,t,action,gesture,amp,explain_weight=1.,mouth_shape=None):
+def rig_frame(rig,size,t,action,gesture,amp,explain_weight=1.,mouth_shape=None,spoken_pose=None):
     # Common registration canvas, transparent artwork. Rotate disconnected limb layers around artist-specified pivots.
     w,h=size;c=Image.new("RGBA",size)
     walk=action in ("walk","stairs-up","stairs-down")
@@ -144,6 +144,8 @@ def rig_frame(rig,size,t,action,gesture,amp,explain_weight=1.,mouth_shape=None):
     if gesture=="wave":angles["right-arm"]=-62+g*15
     elif gesture=="point":angles["right-arm"]=-47
     elif gesture=="explain":angles.update({"left-arm":(12+g*8)*explain_weight,"right-arm":(-17-g*8)*explain_weight})
+    if gesture=="explain" and action=="stand" and spoken_pose is not None:
+        angles.update(zip(("left-arm","right-arm","head"),spoken_pose))
     for part in ["left-leg","right-leg","left-arm","torso","right-arm","head","eyes-closed","mouth-open"]:
         if part not in rig:continue
         if part=="mouth-open" and amp<.065:continue
@@ -207,7 +209,7 @@ def resolve_grounded(size,scene,shot,actors,names):
     try:return {p["characterId"]:Step(rig,cue,dimensions,slow=scene["seconds"]>=3 and slow_cue(scene.get("visual")),reaction=reaction)}
     except (KeyError,ValueError):return {}
 
-def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,hold_floor=False,explain_weight=1.,mouth_shape=None):
+def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,hold_floor=False,explain_weight=1.,mouth_shape=None,spoken_pose=None):
     w,h=canvas.size;action=placement.get("action") or placement.get("pose") or "stand";gesture=placement["gesture"];x=SLOTS[placement["position"]]*w;y=h*.87
     if medium:
         x=w*.5+(x-w*.5)*.72
@@ -235,9 +237,9 @@ def actor(canvas,placement,pictures,rig,amp,t,duration,n,medium=False,step=None,
         x+=math.sin(t*1.2)*w*.055
         if action.startswith("stairs"):y+=(-1 if action=="stairs-up" else 1)*h*.13*(t/duration-.5)
     if action=="sit":y+=h*.035
-    if not hold_floor:y+=math.sin(t*3)*h*.002
+    if not hold_floor and spoken_pose is None:y+=math.sin(t*3)*h*.002
     if rig and action not in ("eat","enter","exit","think","tablet"):
-        body=rig_frame(rig,(max(1,round(height*stand.width/stand.height)),max(1,round(height))),t,action,gesture,amp,explain_weight,mouth_shape)
+        body=rig_frame(rig,(max(1,round(height*stand.width/stand.height)),max(1,round(height))),t,action,gesture,amp,explain_weight,mouth_shape,spoken_pose)
         canvas.alpha_composite(body,(round(x-body.width/2),round(y-body.height)))
     else:
         pose=stand
@@ -412,7 +414,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
         if cache and scope and all(voice_dependencies):
             # Only settings the renderer actually consumes outside the shot.
             settings={k:a.get(k) for k in ("cast","speechVolume","music","musicVolume","musicTrack","mouthIntensity","subtitles")}
-            key=fingerprint([size,FPS,scene,shot,voice_dependencies,settings,AUTO_MOUTH_ENGINE if auto_mouth else None])
+            key=fingerprint([size,FPS,scene,shot,voice_dependencies,settings,AUTO_MOUTH_ENGINE if auto_mouth else None,PERFORMANCE_ENGINE])
             if cache.restore(scope,"video",key,out) and cache.restore(scope,"pcm",key,audio):
                 prepared.append((shot,scene,audio,out,None,key));continue
         audio,lines=audio_for_scene(shot,scene,cached_voice,folder,a["speechVolume"],a["music"],a["musicVolume"],a.get("musicTrack"))
@@ -432,7 +434,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
         box=(camera_window(size,distance,angle,camera_focus(size,actors,shot["dialogue"]) if distance=="close" else (.5,.5))
              if distance=="close" or angle!="front" or distance=="medium" and not medium else None)
         voice_tracks={l["id"]:aperture(v) for l,_,_,v in lines} if any(rig for _,_,rig in actors) else None
-        spoken_spans={};automatic_shapes={};analysis_failed=False
+        spoken_spans={};performance_beats={};automatic_shapes={};analysis_failed=False
         if voice_tracks is not None and auto_mouth:
             rigged={placement["characterId"] for placement,_,rig in actors if rig}
             for line,_,_,samples in lines:
@@ -442,10 +444,16 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                 if cues is None:analysis_failed=True
                 else:automatic_shapes[line["id"]]=cues
         if voice_tracks is not None:
+            performers={p["characterId"] for p,_,rig in actors if rig and p["gesture"]=="explain"
+                        and (p.get("action") or p.get("pose") or "stand")=="stand"}
             for line,start,end,_ in lines:
-                span=phrase_span(voice_tracks[line["id"]],start,end)
-                spoken_spans.setdefault(line["speakerId"],[])
-                if span:spoken_spans[line["speakerId"]].append(span)
+                speaker=line["speakerId"]; track=voice_tracks[line["id"]]
+                span=phrase_span(track,start,end)
+                spoken_spans.setdefault(speaker,[])
+                if span:spoken_spans[speaker].append(span)
+                if speaker in performers:
+                    performance_beats.setdefault(speaker,[]).extend(speech_beats(track,start,end))
+            for beats in performance_beats.values():beats.sort()
         grounded=resolve_grounded(size,scene,shot,actors,{c["id"]:c.get("name","") for c in a["cast"]})
         contacts=contact_shadows(size,scene,shot,actors,grounded)
         props=[(p,img(p["image"]),img(p["stateImage"]) if p.get("stateImage") else None) for p in shot.get("props",[])]
@@ -471,7 +479,8 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                     shape=mouth_shape_at(lines,cid,t,automatic_shapes,opening,frame_seconds=1/FPS) if rig else None
                     actor(c,p,pics,rig,opening,t,scene["seconds"],len(actors),medium,grounded.get(cid),
                           hold_floor=bool(contacts) or bool(grounded) and len(actors)==2,
-                          explain_weight=phrase_weight(spoken_spans.get(cid),t),mouth_shape=shape)
+                          explain_weight=phrase_weight(spoken_spans.get(cid),t),mouth_shape=shape,
+                          spoken_pose=delivery_pose(performance_beats[cid],t) if cid in performance_beats else None)
                 draw_props(True)
                 # Medium presentation framing, focused on faces and upper bodies.
                 if legacy_medium:
