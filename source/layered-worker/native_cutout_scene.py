@@ -57,6 +57,13 @@ if child and motion=='sit':
 
 s.render.film_transparent=True;s.render.image_settings.file_format='PNG';s.render.image_settings.color_mode='RGBA'
 s.cycles.samples=4;s.cycles.use_denoising=False;s.render.use_persistent_data=True
+if child and motion in ('walk','sit'):
+ # Low-resolution motion passes fit the dedicated worker memory budget.
+ # Preserve exact meshes/material sources and do not change authored assets.
+ s.render.use_persistent_data=False
+ s.render.use_simplify=True
+ s.render.simplify_subdivision_render=0
+ s.cycles.texture_limit_render='1024'
 for i,pose in enumerate(spec['mouth']):
  t=i/8
  if motion=='walk':f=start+(24*t)%(end-start)
