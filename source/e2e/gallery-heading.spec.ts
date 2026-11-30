@@ -59,7 +59,8 @@ test("homepage system controls share one fold and packages remain separate",asyn
  await page.getByRole("button",{name:"حفظ المسودة",exact:true}).click();
  await expect.poll(()=>saved).toEqual({...systemContent,galleryHeading:"عنوان جديد",packageSystemVisibility:[false,true,true,true,true,true],packageSystemSlugs:systemContent.packageSystemSlugs});
  await page.getByLabel("لغة المحتوى").selectOption("en");
- await systems.locator(":scope > summary").click();
  await expect(systems.getByLabel("عنوان المعرض",{exact:true})).toHaveValue("Gallery");
+ await systems.locator(":scope > summary").click();
+ await expect(systems.getByLabel("عنوان المعرض",{exact:true})).toBeVisible();
  await expect(systems.getByRole("region",{name:"الأنظمة بجوار الباقات — ٦ مداخل قابلة للتحكم"})).toHaveCount(0);
 });
