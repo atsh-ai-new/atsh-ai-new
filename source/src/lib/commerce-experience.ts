@@ -41,7 +41,7 @@ export function experienceProducts(sector:string,themeId:string){
 export type ExperienceProduct=ReturnType<typeof experienceProducts>[number];
 export type OrderLine={id:string;name:string;en:string;price:number;quantity:number};
 export type OrderState="pending"|"confirmed"|"packed"|"shipped"|"delivered"|"return_requested"|"returned"|"cancelled";
-export type DemoOrder={id:string;lines:OrderLine[];subtotal:number;discount:number;shipping:number;total:number;status:OrderState;payment:"cod"|"card_demo";delivery:"standard"|"pickup";history:OrderState[]};
+export type DemoOrder={id:string;customer?:string;lines:OrderLine[];subtotal:number;discount:number;shipping:number;total:number;status:OrderState;payment:"cod"|"card_demo";delivery:"standard"|"pickup";history:OrderState[]};
 export const transitions:Record<OrderState,OrderState[]>={pending:["confirmed","cancelled"],confirmed:["packed","cancelled"],packed:["shipped"],shipped:["delivered"],delivered:["return_requested"],return_requested:["returned"],returned:[],cancelled:[]};
 export function advanceOrder(order:DemoOrder,next:OrderState):DemoOrder {
  if(!transitions[order.status].includes(next))throw Error("Invalid lifecycle transition");
@@ -54,4 +54,15 @@ export function quoteDemo(lines:OrderLine[],coupon:string,delivery:"standard"|"p
 }
 export function remainingStock(product:ExperienceProduct,orders:DemoOrder[]){
  return product.stock-orders.filter(o=>o.status!=="returned"&&o.status!=="cancelled").flatMap(o=>o.lines).filter(l=>l.id===product.id).reduce((n,l)=>n+l.quantity,0);
+}
+
+// Deterministic sample history; customers are fictional labels, never personal information.
+export function sampleOrderHistory(sector:string,themeId:string):DemoOrder[]{
+ const products=experienceProducts(sector,themeId);
+ const histories:OrderState[][]=[["pending"],["pending","confirmed","packed"],["pending","confirmed","packed","shipped","delivered"],["pending","confirmed","packed","shipped","delivered","return_requested","returned"]];
+ return histories.map((history,i)=>{
+  const p=products[i*7];const lines=[{id:p.id,name:p.name,en:p.en,price:p.price,quantity:i%2+1}];
+  const delivery="standard" as const;
+  return {id:"SAMPLE-"+String(i+1).padStart(3,"0"),customer:"sample-"+(i+1),lines,...quoteDemo(lines,i===1?"DEMO10":"",delivery,sector),status:history[history.length-1],payment:"cod",delivery,history};
+ });
 }
