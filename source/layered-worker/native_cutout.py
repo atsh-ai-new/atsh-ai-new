@@ -33,6 +33,7 @@ class NativeCutouts:
 
     def prepare(self,identity,action,mouth,folder,cancel):
         if identity not in self.models or action not in (('stand',) if identity in ('hanaa-v1','sherin-v1') else ('stand','walk','sit') if identity in ('omar-v1','salma-v1') else ('stand','walk')) or not 1<=len(mouth)<=64:raise ValueError('Unsupported native shot')
+        if identity in ("omar-v1","salma-v1") and action in ("walk","sit") and len(mouth)>4*NATIVE_FPS:raise ValueError("Child native motion exceeds four seconds")
         model,expected=self.models[identity]
         if file_digest(model)!=expected:raise ValueError('3D model changed')
         folder.mkdir()
