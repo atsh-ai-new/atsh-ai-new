@@ -24,7 +24,7 @@ class API:
             b=r.read(limit+1)
             if len(b)>limit:raise ValueError("Response too large")
             return r.status,b
-def process(api,job,cache=None,cinema=None,godot_motion=None,godot_pilot=False,native_blender=None,native_cutouts=None):
+def process(api,job,cache=None,cinema=None,godot_motion=None,godot_pilot=False,native_blender=None,native_cutouts=None,cinema_kit=None):
     id,token=job["id"],job["jobToken"]
     if not UUID.fullmatch(id) or not KEY.fullmatch(token):raise ValueError("Invalid job")
     status={"stage":"layered_running",**({} if cinema else {"mouthCues":True,"shotCache":not godot_pilot})};stop=threading.Event();cancel=threading.Event()
@@ -32,6 +32,7 @@ def process(api,job,cache=None,cinema=None,godot_motion=None,godot_pilot=False,n
     if native_cutouts is not None and not cinema and not godot_pilot:
         status["nativeModels"]=native_cutouts.digest
         if native_cutouts.kids_motion:status["nativeKidsMotion"]=True
+    if cinema_kit:status["cinemaKit"]=cinema_kit.digest
     common={"id":id,"jobToken":token};prefix="/api/integrations/layered-worker/"
     def heartbeat():
         last=time.monotonic()
@@ -73,8 +74,15 @@ def process(api,job,cache=None,cinema=None,godot_motion=None,godot_pilot=False,n
                 native_job=job.get("nativeModels")
                 if native_job and (native_cutouts is None or native_cutouts.digest!=native_job):
                     raise ValueError("Native job release mismatch")
+                kit_job=job.get("cinemaKit")
+                has_kit=any("cinemaKit" in s for s in job["plan"]["animation"]["shots"])
+                if has_kit != bool(kit_job) or (kit_job and not native_job):
+                    raise ValueError("Cinema kit job requires native release pins")
+                if kit_job and (cinema_kit is None or cinema_kit.digest!=kit_job):
+                    raise ValueError("Cinema kit job release mismatch")
                 output=render(job["plan"],voice,Path(tmp),cancel.is_set,lambda s:status.update(stage=s),
-                              cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None,auto_mouth=auto_mouth_executable(),godot_motion=godot_motion,require_godot=godot_pilot,native_cutouts=native_cutouts if native_job else None)
+                              cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None,auto_mouth=auto_mouth_executable(),godot_motion=godot_motion,require_godot=godot_pilot,native_cutouts=native_cutouts if native_job else None,
+                              cinema_kit=cinema_kit if kit_job else None)
             if not cancel.is_set():
                 api.call(result,output.read_bytes(),token,"video/mp4")
                 if godot_pilot:print("Native Godot pilot composited and accepted",flush=True)
@@ -107,6 +115,13 @@ def main():
         native_cutouts=NativeCutouts(ordinary_native_root,os.environ["STUDIO_NATIVE_MODELS_SHA256"],os.environ["STUDIO_NATIVE_MODELS_BLENDER"])
     cap={"shotCache":True,"mouthCues":True,**({"nativeModels":native_cutouts.digest} if native_cutouts else {})}
     if native_cutouts is None and not cinema and not godot_pilot:cap["pictureAds"]=True
+    cinema_kit=None
+    kit_zip=os.environ.get("ATSH_STUDIO_CINEMA_KIT_ZIP")
+    if kit_zip:
+        if not native_cutouts or cinema or godot_pilot:raise ValueError("Cinema kit requires native models worker")
+        from cinema_kit import CinemaKit
+        cinema_kit=CinemaKit(kit_zip,native_cutouts.blender)
+        cap["cinemaKit"]=cinema_kit.digest
     if native_cutouts and native_cutouts.kids_motion:cap["nativeKidsMotion"]=True
     claim_endpoint="/api/integrations/layered-worker/claim"
     if godot_pilot:
@@ -123,7 +138,7 @@ def main():
                 try:cache.prune()
                 except OSError:pass
                 status,b=api.call(claim_endpoint,cap)
-                if status==200:process(api,json.loads(b),cache,cinema,godot_motion,godot_pilot,native_blender,native_cutouts)
+                if status==200:process(api,json.loads(b),cache,cinema,godot_motion,godot_pilot,native_blender,native_cutouts,cinema_kit)
             except urllib.error.HTTPError as e:
                 print("HTTP",e.code,flush=True)
                 if e.code==401 or godot_pilot and e.code==404:raise

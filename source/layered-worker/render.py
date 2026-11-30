@@ -496,7 +496,7 @@ def camera_focus(size,actors,dialogue):
     return (SLOTS[p["position"]]+rw*((l+r)/(2*art.width)-.5)/w,
             .87-rh/h*(1-(t+.26*(b-t))/art.height)+.08)
 
-def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache=None,scope=None,voice_keys=None,auto_mouth=None,godot_motion=None,require_godot=False,native_cutouts=None):
+def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache=None,scope=None,voice_keys=None,auto_mouth=None,godot_motion=None,require_godot=False,native_cutouts=None,cinema_kit=None):
     if require_godot:
         if godot_motion is None:raise RuntimeError("Godot pilot worker is not configured")
         # An acceptance result must be a fresh native render, not an old shot cache hit.
@@ -525,6 +525,14 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
         cache.save(scope,"voice",key,path)
         return data
     stage("layered_voices")
+    kit_shots=[shot for shot in a["shots"] if "cinemaKit" in shot]
+    kit_bundle=None
+    if kit_shots:
+        if not cinema_kit or photo or require_godot:raise ValueError("Cinema kit runtime unavailable")
+        from cinema_kit import check_shot
+        for shot in kit_shots:check_shot(shot,plan["scenes"][shot["sceneIndex"]])
+        # Validate the immutable package even when every frame comes from cache.
+        with cinema_kit.open_archive():pass
     prepared=[]
     photo_seconds=0
     for shot in sorted(a["shots"],key=lambda s:s["sceneIndex"]):
@@ -537,6 +545,8 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
             # Only settings the renderer actually consumes outside the shot.
             settings={k:a.get(k) for k in ("cast","speechVolume","music","musicVolume","musicTrack","mouthIntensity","subtitles")}
             identity=[size,FPS,scene,shot,voice_dependencies,settings,AUTO_MOUTH_ENGINE if auto_mouth else None,PERFORMANCE_ENGINE]
+            if shot.get("cinemaKit"):
+                identity.append(("blender-kit-v1",cinema_kit.digest))
             if godot_motion:identity.append(godot_motion.cache_version)
             key=fingerprint(identity)
             if cache.restore(scope,"video",key,out) and cache.restore(scope,"pcm",key,audio):
@@ -556,7 +566,10 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
         photo_layers=photo_visual(size,shot["artwork"]) if photo else None
         photo_settled=(photo_layers[2].tobytes() if photo and not
                        (scene.get("caption") or shot.get("screenTexts") or a["subtitles"]) else None)
-        bg=None if photo else background(size,shot); full=shot.get("artwork",{}).get("mode")=="full"
+        kit="cinemaKit" in shot
+        if kit and kit_bundle is None:kit_bundle=cinema_kit.extract(folder)
+        bg=(cinema_kit.render(kit_bundle,shot,scene,size,scene_camera(scene.get("camera")),folder,cancelled)
+            if kit else None if photo else background(size,shot)); full=shot.get("artwork",{}).get("mode")=="full"
         actors=[];native_frames={};native_child_ids=set()
         for index,p in enumerate([] if full else shot["placements"]):
             who=people[p["characterId"]];model=who.get("nativeModel")
@@ -575,7 +588,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
             frames=native_cutouts.prepare(model,action,mouth,folder/f'native-{shot["sceneIndex"]}-{index}',cancelled)
             if model in ("omar-v1","salma-v1"):native_child_ids.add(cid)
             native_frames[cid]=frames;actors.append((p,{"stand":frames[0]},{}))
-        distance,angle=("wide","front") if photo else scene_camera(scene.get("camera"))
+        distance,angle=("wide","front") if photo or kit else scene_camera(scene.get("camera"))
         medium=distance=="medium" and not full and len(actors)<=2
         legacy_medium=medium and angle=="front"
         box=(camera_window(size,distance,angle,camera_focus(size,actors,shot["dialogue"]) if distance=="close" else (.5,.5))
