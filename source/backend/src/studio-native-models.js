@@ -25,6 +25,7 @@ export function validateNativeModels(plan){
     throw Error(kidsNativeModels.has(c.nativeModel)?"عمر وسلمى 3D: الوقوف أو المشي أو القعدة، من غير إيماءة أو طقم بديل.":womenNativeModels.has(c.nativeModel)?"ريم وندا 3D: الوقوف فقط، من غير إيماءة أو طقم بديل في نفس اللقطة.":"آدم وكريم 3D: الوقوف أو المشي من غير إيماءة أو طقم بديل.");
    const seconds=plan.scenes[shot.sceneIndex]?.seconds;
    if(!Number.isInteger(seconds)||seconds<3||seconds>8)throw Error("حدد مدة لقطة صحيحة للمجسم.");
+   if(kidsNativeModels.has(c.nativeModel)&&action!=="stand"&&seconds>4)throw Error("مشي وقعدة عمر وسلمى: خلّي مدة اللقطة من ٣ إلى ٤ ثواني.");
    actorSeconds+=seconds;
   }
  }

@@ -93,9 +93,13 @@ test('child renders are isolated to the approved six-cast digest and motion stay
   assert.doesNotThrow(()=>validateNativeModels(p));
   p.animation.shots[0].placements[0].action='sit';
   assert.equal(hasKidsMotion(p),true);assert.doesNotThrow(()=>validateNativeModels(p));
+  p.scenes[0].seconds=4;assert.doesNotThrow(()=>validateNativeModels(p));
+  p.scenes[0].seconds=5;assert.throws(()=>validateNativeModels(p),/٣ إلى ٤/);
+  p.animation.shots[0].placements[0].action='walk';assert.throws(()=>validateNativeModels(p),/٣ إلى ٤/);
   p.animation.shots[0].placements[0].action='stairs-up';assert.throws(()=>validateNativeModels(p),/القعدة/);
   p.animation.shots[0].placements[0].action='stand';
-  assert.equal(hasKidsMotion(p),false);assert.doesNotThrow(()=>validateNativeModels(p));
+  p.scenes[0].seconds=8;assert.equal(hasKidsMotion(p),false);assert.doesNotThrow(()=>validateNativeModels(p));
  }
+ const adult=sample();adult.scenes[0].seconds=8;assert.doesNotThrow(()=>validateNativeModels(adult));
  assert.equal(hasKidsModels(sample()),false);assert.equal(hasKidsMotion(sample()),false);
 });
