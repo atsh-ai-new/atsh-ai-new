@@ -1,4 +1,4 @@
-import {registerStudioOwnerReferences,sourceRoute} from "./studio-owner-references.js";
+import {registerStudioOwnerReferences,sourceRoute,storageKeyFor} from "./studio-owner-references.js";
 import {randomUUID} from "node:crypto";
 import {readFile,rename,unlink,writeFile} from "node:fs/promises";
 import {isAbsolute,resolve} from "node:path";
@@ -44,7 +44,7 @@ function readLocations(raw){
 }
 function readCatalog(raw,allowFull){
  const m=JSON.parse(raw);
- const releaseCast=new Map([["snow-only",["snow"]],["snow-karim",["snow","man"]],["spring-only",["spring"]],["snow-karim-spring",["snow","man","spring"]]]);
+ const releaseCast=new Map([["snow-only",["snow"]],["snow-karim",["snow","man"]],["snow-karim-women",["snow","man","rain","female"]],["spring-only",["spring"]],["snow-karim-spring",["snow","man","spring"]]]);
  const expected=releaseCast.get(m.releaseChannel)??(allowFull&&m.releaseChannel==="complete"?castIds:[]);
  if(m.scope!=="owner-stockroom"||m.public!==false||!expected.length||!Array.isArray(m.characters)||m.characters.length!==expected.length||!expected.every((id,i)=>m.characters[i]?.id===id))throw Error("Unsafe stockroom catalog");
  const permitted=new Set();
@@ -86,16 +86,16 @@ export function registerStudioStockroom(app,{requireAdmin,requirePermission,rout
  const catalog=async()=>{
   const result=await baseline();
   if(aliasDirectory)await Promise.all(result.m.characters.map(async a=>{
-   try{const name=(await readFile(resolve(aliasDirectory,a.id+".txt"),"utf8")).trim();if(isName(name))a.name=name;}
+   try{const name=(await readFile(resolve(aliasDirectory,storageKeyFor(a)+".txt"),"utf8")).trim();if(isName(name))a.name=name;}
    catch(e){if(e.code!=="ENOENT")throw e;}
   }));
   result.m.canRename=Boolean(aliasDirectory);
   result.m.canEditReferences=Boolean(pool);
   if(pool){
    const {rows}=await pool.query(`SELECT DISTINCT ON (character_id) character_id,angle,revision FROM studio_owner_reference_images
-    WHERE slot=0 AND angle IN (0,45) AND character_id=ANY($1::text[]) ORDER BY character_id,angle DESC`,[result.m.characters.map(a=>a.id)]);
+    WHERE slot=0 AND angle IN (0,45) AND character_id=ANY($1::text[]) ORDER BY character_id,angle DESC`,[result.m.characters.map(storageKeyFor)]);
    for(const a of result.m.characters){
-    const cover=rows.find(row=>row.character_id===a.id);
+    const cover=rows.find(row=>row.character_id===storageKeyFor(a));
     if(cover)a.referenceCover=sourceRoute(studioStockroomPath,a.id,0,cover.angle)+"?v="+cover.revision;
    }
   }
@@ -113,7 +113,7 @@ export function registerStudioStockroom(app,{requireAdmin,requirePermission,rout
   const name=typeof req.body?.displayName==="string"?req.body.displayName.trim():"";
   if(Object.keys(req.body??{}).length!==1||!isName(name))return res.status(400).json({error:"اكتب اسم عرض صحيح من 1 إلى 60 حرفًا."});
   const tmp=resolve(aliasDirectory,".name-"+randomUUID());
-  try{await writeFile(tmp,name+"\n",{mode:0o600,flag:"wx"});await rename(tmp,resolve(aliasDirectory,id+".txt"));}
+  try{await writeFile(tmp,name+"\n",{mode:0o600,flag:"wx"});await rename(tmp,resolve(aliasDirectory,storageKeyFor(a)+".txt"));}
   finally{await unlink(tmp).catch(e=>{if(e.code!=="ENOENT")throw e;});}
   res.json({id,name});
  }));

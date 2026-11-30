@@ -1,4 +1,4 @@
-import {nativeRelease,hasNativeModels,validateNativeModels} from "./studio-native-models.js";
+import {nativeRelease,hasNativeModels,womenRelease,hasWomenModels,validateNativeModels} from "./studio-native-models.js";
 import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
 import {requireCurrentStudioSound} from "./studio-sound-policy.js";
 import {studioCairoVoiceAvailable,synthesizeStudioCairoVoice,resolveVoicePerformance,prepareVoicePerformance} from "./studio-voices.js";
@@ -66,6 +66,7 @@ export function godotPilotEligible(row,admin){
 }
 export const layeredCancelSQL="UPDATE content_studio_drafts SET status='reviewed',updated_at=now(),production_plan=(production_plan-'_jobToken'-'_jobProgress'-'_rendererJobId'-'_cancelRequested'-'_cinemaManifest'-'_godotPilot')||jsonb_build_object('_productionError','character_cancelled') WHERE id=$1 AND status='generating' AND production_plan->>'_jobProgress' IN ('layered_queued','layered_running','layered_voices','layered_rendering') RETURNING id";
 export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange}){
+ const nativeOnline=()=>Boolean(nativeRelease()&&lastNativeRelease===nativeRelease()&&Date.now()-lastNativeSeen<90000);
  let lastNativeSeen=0,lastNativeRelease=null,lastSeen=0,lastCacheSeen=0,lastMouthCuesSeen=0,cinemaSeenAt=0,lastCinemaManifest=null,godotSeenAt=0,lastGodotTitle=null;
  const base="/api/admin/content-studio",api="/api/integrations/layered-worker";
  const limit=()=>rateLimit({windowMs:60000,limit:40,standardHeaders:"draft-8",legacyHeaders:false});
@@ -73,7 +74,7 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
  app.get(base+"/layered/status",...auth,route(async(req,res)=>{
   const found=req.admin.role==="owner"?studioCinemaConfig():null;
   const cinemaPilot=found?{id:found.id,online:lastCinemaManifest===found.manifest&&Date.now()-cinemaSeenAt<90000}:null;
-  res.set("Cache-Control","no-store").json({configured:layeredConfigured(),online:layeredConfigured()&&Date.now()-lastSeen<90000,shotCache:Date.now()-lastCacheSeen<90000,mouthCues:Date.now()-lastMouthCuesSeen<90000,nativeModels:Boolean(nativeRelease()&&lastNativeRelease===nativeRelease()&&Date.now()-lastNativeSeen<90000),...(cinemaPilot?{cinemaPilot}:{})});
+  res.set("Cache-Control","no-store").json({configured:layeredConfigured(),online:layeredConfigured()&&Date.now()-lastSeen<90000,shotCache:Date.now()-lastCacheSeen<90000,mouthCues:Date.now()-lastMouthCuesSeen<90000,nativeModels:nativeOnline(),nativeWomen:nativeOnline()&&womenRelease(),...(cinemaPilot?{cinemaPilot}:{})});
  }));
  app.post(base+"/:id/layered",...auth,limit(),route(async(req,res)=>{
   if(!uuid.test(req.params.id))return res.status(404).end();
@@ -101,8 +102,8 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
    if(pilot&&!cinemaPreviewEligible(q.rows[0].production_plan,pilot)){
     await c.query("ROLLBACK");return res.status(409).json({error:"الخطة الحالية غير مطابقة للنسخة السينمائية المعتمدة."});
    }
-   if(!pilot&&hasNativeModels(row.production_plan)&&(godotPilot||!nativeRelease()||lastNativeRelease!==nativeRelease()||Date.now()-lastNativeSeen>=90000)){
-    await c.query("ROLLBACK");return res.status(503).json({error:"عامل رندر آدم وكريم ثلاثي الأبعاد غير متصل."});
+   if(!pilot&&hasNativeModels(row.production_plan)&&(godotPilot||!nativeOnline()||(hasWomenModels(row.production_plan)&&!womenRelease()))){
+    await c.query("ROLLBACK");return res.status(503).json({error:"عامل رندر الشخصيات ثلاثية الأبعاد غير متصل."});
    }
    try{const plan=pilot?null:layeredInput(q.rows[0].production_plan);
     if(!godotPilot&&Date.now()-lastMouthCuesSeen>=90000&&plan?.animation.shots.some(s=>s.dialogue.some(l=>l.mouthCues?.length)))throw Error("محرك الإخراج المتصل لا يدعم ضبط أشكال الفم بعد.");

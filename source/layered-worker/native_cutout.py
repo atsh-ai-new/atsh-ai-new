@@ -5,6 +5,8 @@ from PIL import Image
 from native_cast import MODELS,file_digest,run
 SCENE=Path(__file__).with_name('native_cutout_scene.py').resolve()
 NATIVE_FPS=8
+WOMEN={'hanaa':'ATSH-Hanaa-Rocketbox-Refined-v1.blend','sherin':'ATSH-Sherin-Rocketbox-Refined-v1.blend'}
+REGISTRIES={1:('adam','karim'),2:('adam','karim','hanaa','sherin')}
 
 class NativeCutouts:
     def __init__(self,directory,digest,blender):
@@ -15,14 +17,17 @@ class NativeCutouts:
         p=base/'native.json'
         if file_digest(p)!=digest:raise ValueError('Native manifest changed')
         manifest=json.loads(p.read_bytes()); self.models={}
-        if set(manifest)!= {'schema','cast','voiceSha256'} or manifest['schema']!=1 or [x.get('id') for x in manifest['cast']]!=['adam','karim']:raise ValueError('Invalid native registry')
+        ids=REGISTRIES.get(manifest.get('schema'))
+        required={'schema','cast','voiceSha256'} if manifest.get('schema')==1 else {'schema','cast'}
+        if not ids or set(manifest)!=required or tuple(x.get('id') for x in manifest['cast'])!=ids:raise ValueError('Invalid native registry')
         for x in manifest['cast']:
-            path=base/MODELS[x['id']]
+            if set(x)!={'id','sha256'} or not re.fullmatch('[a-f0-9]{64}',x['sha256']):raise ValueError('Invalid cast entry')
+            path=base/(MODELS|WOMEN)[x['id']]
             if file_digest(path)!=x['sha256']:raise ValueError('3D model digest does not match')
-            self.models[x['id']+'-v3']=(path,x['sha256'])
+            self.models[x['id']+('-v1' if x['id'] in WOMEN else '-v3')]=(path,x['sha256'])
 
     def prepare(self,identity,action,mouth,folder,cancel):
-        if identity not in self.models or action not in ('stand','walk') or not 1<=len(mouth)<=64:raise ValueError('Unsupported native shot')
+        if identity not in self.models or action not in (('stand',) if identity in ('hanaa-v1','sherin-v1') else ('stand','walk')) or not 1<=len(mouth)<=64:raise ValueError('Unsupported native shot')
         model,expected=self.models[identity]
         if file_digest(model)!=expected:raise ValueError('3D model changed')
         folder.mkdir()
