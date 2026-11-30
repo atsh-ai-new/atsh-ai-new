@@ -1160,3 +1160,9 @@ input,textarea,select,option,optgroup{font-weight:500}
  .admin-page .admin-mobile-menu .admin-nav button{width:100%;min-width:0;min-height:44px;text-align:start;white-space:normal;overflow-wrap:anywhere}
  .admin-page .admin-mobile-menu-site{display:flex;align-items:center;min-height:44px;padding-inline:11px}
 }
+
+/* Independent rich system entrances in the package area; all six slots can be enabled. */
+.home-rich-system{display:flex;flex-direction:column;gap:9px;min-width:0;height:100%;background:linear-gradient(150deg,#fff 52%,#f1f5f8)}
+.home-rich-system-cover{display:block;overflow:hidden;border-radius:11px;background:#e7edf1}.home-rich-system-cover img{transition:transform .25s ease}.home-rich-system-cover:hover img{transform:scale(1.035)}
+.home-rich-system-features{display:flex;gap:5px;flex-wrap:wrap}.home-rich-system-features span{font-size:12px;font-weight:650;padding:6px 8px;background:#e6eef5;color:#284765;border-radius:7px}
+.home-rich-system-facts{display:flex;gap:9px;align-items:center;border-block:1px solid #dce5ec;padding-block:9px}.home-rich-system-facts strong{font-size:23px;color:#203958}.home-rich-system-facts span{font-size:12px;color:#536d82}
