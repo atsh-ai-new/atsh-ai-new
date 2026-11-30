@@ -5,14 +5,6 @@ type ArtFile={pose:ArtPose;file:string};
 type Starter={kind:"background"|"hero"|"prop";category:string;name:string;locationType?:LocationType;files:ArtFile[];voiceId?:VoiceId;outfits?:{name:string;files:ArtFile[]}[]};
 // Paired, independently composed source plates. IDs identify snapshots embedded in plans.
 export const cinematicSets={
- studio:{
-   name:"استوديو ATSH AI — إطلالة القاهرة",
-   type:"office",
-   frames:{
-     "9:16":{id:"f96d60ef-9ef7-5d27-981f-e0bd757d2883",file:"atsh-studio-cairo-portrait.webp"},
-     "16:9":{id:"ced141a6-498d-5a89-aa60-31885a483a9f",file:"brand-location-0.webp"},
-   },
- },
  pharmacy:{name:"صيدلية مصرية · أجزخانة",type:"clinic",frames:{
    "9:16":{id:"a894ae65-4c17-5fa7-9238-17b9546cffd2",file:"cin-pharmacy-tall-v1.webp"},
    "16:9":{id:"5ef9bced-86ea-5d70-a679-3f5762a173d2",file:"cin-pharmacy-wide-v1.webp"},
@@ -37,10 +29,6 @@ export const cinematicSets={
    "9:16":{id:"b178f933-01a3-57e8-acb0-653ec33687e1",file:"visual-07-classroom-portrait.webp"},
    "16:9":{id:"88d897e6-7b00-55fe-9118-d04b07970191",file:"visual-07-classroom-wide.webp"},
  }},
- street:{name:"شارع قاهري وقت العصر",type:"street",frames:{
-   "9:16":{id:"93b35494-3f35-56a2-b046-3620f6bc8c57",file:"visual-07-street-portrait.webp"},
-   "16:9":{id:"01bdaf68-8fc1-505b-9528-9974dda45b4f",file:"visual-07-street-wide.webp"},
- }},
 } as const;
 export type CinematicSet=keyof typeof cinematicSets;
 export const setKeys=Object.keys(cinematicSets) as CinematicSet[];
@@ -48,9 +36,9 @@ export const cinematicSetChoices=Object.fromEntries(setKeys.map(key=>[key,cinema
 export function cinematicSetForSnapshot(id:string|undefined):CinematicSet|undefined {
  return setKeys.find(key=>Object.values(cinematicSets[key].frames).some(frame=>frame.id===id));
 }
-// The existing office-wide library row below keeps its original name so imports remain idempotent.
+// Only active paired plates are offered for new work. Retired files stay available for compatibility, while old drafts keep their exact stored snapshot.
 const cinematicBackgrounds:Starter[]=setKeys.filter(key=>key!=="workshop").flatMap(key=>
- (["9:16","16:9"] as const).filter(format=>key!=="studio"||format==="9:16").map(format=>({kind:"background",category:"background",locationType:cinematicSets[key].type,
+ (["9:16","16:9"] as const).map(format=>({kind:"background",category:"background",locationType:cinematicSets[key].type,
  name:cinematicSets[key].name+(format==="9:16"?" (رأسي)":" (أفقي)"),
  files:[{pose:"stand",file:cinematicSets[key].frames[format].file}]}))
 );
@@ -67,18 +55,6 @@ const catalog:Starter[]= [
 
   {kind:"hero",category:"human",name:"نور | قوالب الوضعيات الثابتة",
    files:(["stand","sit","explain","point","wave"] as const).map(pose=>({pose,file:"visual-07-nour-"+pose+".webp"}))},
-  {
-    "kind": "background",
-    "category": "background",
-    "locationType": "office",
-    "name": "استوديو ATSH AI — إطلالة القاهرة",
-    "files": [
-      {
-        "pose": "stand",
-        "file": "brand-location-0.webp"
-      }
-    ]
-  },
   {
     "kind": "background",
     "category": "background",
@@ -136,18 +112,6 @@ const catalog:Starter[]= [
       {
         "pose": "stand",
         "file": "places-animated-0.webp"
-      }
-    ]
-  },
-  {
-    "kind": "background",
-    "category": "background",
-    "locationType": "street",
-    "name": "شارع القاهرة السينمائي",
-    "files": [
-      {
-        "pose": "stand",
-        "file": "places-animated-1.webp"
       }
     ]
   },
