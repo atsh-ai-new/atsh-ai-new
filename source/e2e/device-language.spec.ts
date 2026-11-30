@@ -25,7 +25,7 @@ test.describe("Arabic device preference",()=>{
  test("manual language survives subsequent visits and explicit URLs override preference",async({page,context})=>{
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("lang","ar");
-  await expect(page.locator(".atsh-fab-language")).toBeVisible();
+  await expect(page.locator(".atsh-fab-language")).toHaveText("English");
   await page.locator(".atsh-fab-language").click();
   await expect(page).toHaveURL(/\/en$/);
   expect((await context.cookies()).find(c=>c.name==="atsh_locale")?.value).toBe("en");
@@ -34,10 +34,10 @@ test.describe("Arabic device preference",()=>{
   await expect(page).toHaveURL(/\/en$/);
   await page.goto("/ar");
   await expect(page.locator("html")).toHaveAttribute("lang","ar");
-  await expect(page.locator(".atsh-fab-language")).toBeVisible();
+  await expect(page.locator(".atsh-fab-language")).toHaveText("English");
   await page.locator(".atsh-fab-language").click();
   await expect(page).toHaveURL(/\/en$/);
-  await expect(page.locator(".atsh-fab-language")).toBeVisible();
+  await expect(page.locator(".atsh-fab-language")).toHaveText("عربي");
   await page.locator(".atsh-fab-language").click();
   await expect(page).toHaveURL(/\/ar$/);
   await page.goto("/");
