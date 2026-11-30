@@ -48,7 +48,7 @@ test("six homepage system slots stay visible alongside four packages and honor a
  const items=[item("market","Market"),item("supermarket","Supermarket"),item("taalm","Learning"),item("madrsty","School"),item("mkawel","Contracting"),item("emtsal","Compliance"),item("wnsh","Roadside")];
  const slugs=items.slice(0,6).map(x=>x.slug);
  await page.route("**/api/site-content/catalog?**",r=>r.fulfill({json:{page:{content:{items}}}}));
- await page.route("**/api/site-content/home?**",r=>r.fulfill({json:{page:{content:{featuredSystemSlugs:[],packageSystemSlugs:slugs,packageSystemVisibility:[true,true,false,true,true,true]}}}}));
+ await page.route("**/api/site-content/home?**",r=>r.fulfill({json:{page:{content:{featuredSystemSlugs:["wnsh"],packageSystemSlugs:slugs,packageSystemVisibility:[true,true,false,true,true,true]}}}}));
  const pkg=(id:string)=>({id,name:id,tagline:"Package",description:"Package",price:5000,currency:"EGP",features:[],is_featured:false,is_custom_quote:false});
  await page.route("**/api/catalog",r=>r.fulfill({json:{packages:["11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222","33333333-3333-4333-8333-333333333333","44444444-4444-4444-8444-444444444444"].map(pkg),options:[]}}));
  await page.goto("/ar");
@@ -57,5 +57,15 @@ test("six homepage system slots stay visible alongside four packages and honor a
  await expect(grid.locator("[data-home-package-system]")).toHaveCount(4);
  await expect(grid.locator("[data-home-package-system='taalm']")).toHaveCount(0);
  await expect(grid.locator("[data-home-package-system='emtsal']")).toHaveCount(1);
- await expect(grid.locator("[data-home-package-system='emtsal'] .home-rich-system-features")).toContainText("Feature A");
+ const added=grid.locator("[data-home-package-system='emtsal']");
+ const standard=page.locator("#featured-systems [data-home-system-card='wnsh']");
+ await expect(added).toHaveClass(/home-system-card/);
+ await expect(standard).toHaveClass(/home-system-card/);
+ for(const card of [added,standard]){
+  await expect(card.locator(".home-system-card-cover")).toHaveCount(1);
+  await expect(card.locator(".home-system-card-description")).toHaveCount(1);
+  await expect(card.locator(".home-system-card-price")).toHaveCount(1);
+  await expect(card.getByText("Feature A",{exact:true})).toHaveCount(0);
+  await expect(card.locator(".package-cta")).toHaveCount(2);
+ }
 });
