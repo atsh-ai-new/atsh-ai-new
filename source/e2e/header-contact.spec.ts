@@ -17,6 +17,10 @@ for (const locale of ["ar","en"]) {
   await expect(header).not.toHaveClass(/platform-header-with-contact/);
   const contactMenu=page.locator(".atsh-fab-contact-menu");
   await expect(contactMenu).toBeVisible();
+  const assistant=page.locator(".atsh-fab-assistant");
+  await expect(assistant.locator(".atsh-fab-label > *")).toHaveText([locale==="ar"?"مساعد":"Assistant","atsh"]);
+  await expect(assistant.locator("bdi")).toHaveAttribute("dir","ltr");
+  await expect(contactMenu.locator(".atsh-fab-label > *")).toHaveText(locale==="ar"?["تواصل","معانا"]:["Contact","us"]);
   // The Next.js development indicator overlays the Arabic floating menu in CI.
   await contactMenu.press("Enter");
   await expect(page.locator('#atsh-contact-submenu a[href="tel:+201007735321"]')).toBeVisible();
