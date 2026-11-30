@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {validateNativeModels,nativeRelease,womenRelease} from '../src/studio-native-models.js';
+import {validateNativeModels,nativeRelease,womenRelease,kidsRelease,hasKidsModels} from '../src/studio-native-models.js';
 const sample=()=>({scenes:[{seconds:3}],animation:{renderer:'layers-v1',cast:[{id:'one',nativeModel:'adam-v3'}],shots:[{sceneIndex:0,placements:[{characterId:'one',action:'walk',gesture:'idle'}]}]}});
 test('ordinary 3D path accepts only known ids, supported placements and bounded runtime',()=>{
  const p=sample();assert.doesNotThrow(()=>validateNativeModels(p)); 
@@ -69,4 +69,22 @@ test('women can stand only and require the separately approved four-member diges
  assert.equal(womenRelease({STUDIO_NATIVE_MODELS_SHA256:digest}),false);
  assert.equal(womenRelease({STUDIO_NATIVE_MODELS_SHA256:digest,STUDIO_NATIVE_MODELS_WOMEN_SHA256:'a'.repeat(64)}),false);
  assert.equal(womenRelease({STUDIO_NATIVE_MODELS_SHA256:digest,STUDIO_NATIVE_MODELS_WOMEN_SHA256:digest}),true);
+});
+
+test('child renders are isolated to the approved six-cast digest and tested standing action',()=>{
+ const digest='f'.repeat(64);
+ const env={STUDIO_NATIVE_MODELS_SHA256:digest,STUDIO_NATIVE_MODELS_WOMEN_SHA256:digest};
+ assert.equal(womenRelease(env),true);
+ assert.equal(kidsRelease(env),false);
+ assert.equal(kidsRelease({...env,STUDIO_NATIVE_MODELS_KIDS_SHA256:'e'.repeat(64)}),false);
+ assert.equal(kidsRelease({...env,STUDIO_NATIVE_MODELS_KIDS_SHA256:digest}),true);
+ assert.equal(kidsRelease({STUDIO_NATIVE_MODELS_SHA256:digest,STUDIO_NATIVE_MODELS_KIDS_SHA256:digest}),false);
+ for(const identity of ['omar-v1','salma-v1']){
+  const p=sample();p.animation.cast[0].nativeModel=identity;
+  assert.equal(hasKidsModels(p),true);
+  assert.throws(()=>validateNativeModels(p),/الوقوف فقط/);
+  p.animation.shots[0].placements[0].action='stand';
+  assert.doesNotThrow(()=>validateNativeModels(p));
+ }
+ assert.equal(hasKidsModels(sample()),false);
 });

@@ -6,7 +6,8 @@ from native_cast import MODELS,file_digest,run
 SCENE=Path(__file__).with_name('native_cutout_scene.py').resolve()
 NATIVE_FPS=8
 WOMEN={'hanaa':'ATSH-Hanaa-Rocketbox-Refined-v1.blend','sherin':'ATSH-Sherin-Rocketbox-Refined-v1.blend'}
-REGISTRIES={1:('adam','karim'),2:('adam','karim','hanaa','sherin')}
+KIDS={'omar':'ATSH-Omar-Rocketbox-Refined-v1.blend','salma':'ATSH-Salma-Rocketbox-Refined-v1.blend'}
+REGISTRIES={1:('adam','karim'),2:('adam','karim','hanaa','sherin'),3:('adam','karim','hanaa','sherin','omar','salma')}
 
 class NativeCutouts:
     def __init__(self,directory,digest,blender):
@@ -22,12 +23,12 @@ class NativeCutouts:
         if not ids or set(manifest)!=required or tuple(x.get('id') for x in manifest['cast'])!=ids:raise ValueError('Invalid native registry')
         for x in manifest['cast']:
             if set(x)!={'id','sha256'} or not re.fullmatch('[a-f0-9]{64}',x['sha256']):raise ValueError('Invalid cast entry')
-            path=base/(MODELS|WOMEN)[x['id']]
+            path=base/(MODELS|WOMEN|KIDS)[x['id']]
             if file_digest(path)!=x['sha256']:raise ValueError('3D model digest does not match')
-            self.models[x['id']+('-v1' if x['id'] in WOMEN else '-v3')]=(path,x['sha256'])
+            self.models[x['id']+('-v1' if x['id'] in (WOMEN|KIDS) else '-v3')]=(path,x['sha256'])
 
     def prepare(self,identity,action,mouth,folder,cancel):
-        if identity not in self.models or action not in (('stand',) if identity in ('hanaa-v1','sherin-v1') else ('stand','walk')) or not 1<=len(mouth)<=64:raise ValueError('Unsupported native shot')
+        if identity not in self.models or action not in (('stand',) if identity in ('hanaa-v1','sherin-v1','omar-v1','salma-v1') else ('stand','walk')) or not 1<=len(mouth)<=64:raise ValueError('Unsupported native shot')
         model,expected=self.models[identity]
         if file_digest(model)!=expected:raise ValueError('3D model changed')
         folder.mkdir()
