@@ -1161,9 +1161,18 @@ input,textarea,select,option,optgroup{font-weight:500}
  .admin-page .admin-mobile-menu-site{display:flex;align-items:center;min-height:44px;padding-inline:11px}
 }
 
-/* The same compact offer card is used in both homepage system sections. */
-.home-system-card{display:flex;flex-direction:column;gap:9px;min-width:0;height:100%}
-.home-system-card-cover{display:block;overflow:hidden;border-radius:11px;height:156px;flex:0 0 156px;background:#f4f7fa}
-.home-system-card-cover>*{max-height:156px}.home-system-card h3{margin-block:4px;line-height:1.35}
-.home-system-card-description{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;line-height:1.55;min-height:4.65em;max-height:4.65em}
-.home-system-card-price{margin-top:auto}
+/* Fixed, independent slots: content changes and a taller neighboring store must
+   never resize an ordinary homepage system card. Attribution stays on the media. */
+.platform[lang] .home-system-card{display:grid;grid-template-rows:156px 26px 65px 100px 44px 48px;gap:6px;min-width:0;height:auto;align-self:start}
+.home-system-card-media{position:relative;min-width:0;height:156px}
+.home-system-card-cover{display:block;overflow:hidden;border-radius:11px;height:156px;background:#f4f7fa}
+.home-system-card-cover>*{max-height:156px}
+.home-system-card-credit{position:absolute;inset-inline:4px;bottom:4px;pointer-events:none}
+.home-system-card-credit>small{margin:0!important;padding:3px 5px;border-radius:5px;background:#ffffffed;pointer-events:auto;overflow-wrap:anywhere}
+.home-system-card>h3{margin:0;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.platform[lang] .home-system-card>.home-system-card-description{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;line-height:1.55;height:65px;min-height:0;margin:0}
+.home-system-card>.home-system-card-price{margin:0;min-width:0;padding:7px 0;justify-content:center;gap:2px}
+.home-system-card-price strong{line-height:1.35;overflow-wrap:anywhere}
+.home-system-card-price small{line-height:1.35}
+.home-system-card-price .addon-price-display{gap:2px 5px}
+.home-system-card>.package-cta{min-height:0;height:100%;margin:0;padding:5px 8px;line-height:1.3;text-align:center;box-sizing:border-box}

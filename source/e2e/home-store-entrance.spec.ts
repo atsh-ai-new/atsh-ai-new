@@ -5,7 +5,7 @@ for(const locale of ["ar","en"] as const){
   const en=locale==="en",base=en?"/en":"";
   const market={slug:"market",name:en?"Market":"ماركت",description:"Multi-vendor market",published:true,sectorId:"business",subcategoryId:"retail"};
   const lawyer={slug:"avocato",name:en?"Lawyer":"محامي",description:"Lawyer demo",published:true,sectorId:"professional",subcategoryId:"legal"};
-  const clinic={slug:"eyadaty",name:en?"Clinic":"عيادتي",description:"Clinic demo",published:true,sectorId:"health",subcategoryId:"clinics"};
+  const clinic={slug:"eyadaty",name:en?"Clinic with a long custom title for testing":"عيادتي بعنوان طويل مخصص للاختبار",description:"Clinic demo. ".repeat(80),published:true,ownershipPrices:{copy:{price:38900,list_price:48900,discount_percent:20}},sectorId:"health",subcategoryId:"clinics"};
   await page.route("**/api/site-content/catalog?**",r=>r.fulfill({json:{page:{content:{items:[clinic,market,lawyer]}}}}));
   await page.route("**/api/site-content/home?**",r=>r.fulfill({json:{page:{content:{featuredSystemSlugs:["eyadaty"],packageSystemSlugs:["market","avocato"]}}}}));
   const pkg=(id:string,name:string)=>({id,name,tagline:name,description:name,price:5000,currency:"EGP",features:[],is_featured:false,is_custom_quote:false});
@@ -17,6 +17,15 @@ for(const locale of ["ar","en"] as const){
   await expect(store.getByRole("heading",{name:en?"Online stores":"المتاجر الإلكترونية"})).toBeVisible();
   await expect(cards.nth(3).getByRole("heading",{name:lawyer.name})).toBeVisible();
   await expect(page.locator("#featured-systems").getByRole("heading",{name:clinic.name})).toBeVisible();
+  // A much longer CMS description and the adjacent rich commerce card must not change
+  // the height of a regular offer. Run in both desktop and mobile projects.
+  const lawyerCard=page.locator('[data-home-system-card="avocato"]');
+  const clinicCard=page.locator('[data-home-system-card="eyadaty"]');
+  await page.evaluate(()=>document.fonts.ready);
+  await expect.poll(async()=>Math.abs((await lawyerCard.boundingBox())!.height-(await clinicCard.boundingBox())!.height)).toBeLessThanOrEqual(1);
+  await expect(lawyerCard.locator(".home-system-card-credit")).toBeAttached();
+  await expect(clinicCard.locator(".home-system-card-description")).toHaveAttribute("title",clinic.description);
+  await expect(clinicCard.locator(".addon-discount-badge")).toBeVisible();
   await expect(page.locator("[data-home-store-entrance]")).toHaveCount(1);
   await expect(store.locator(".home-store-metrics")).toContainText("168");
   await expect(store.locator(".home-store-metrics")).toContainText("21");
