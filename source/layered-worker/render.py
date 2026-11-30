@@ -443,7 +443,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
         portrait=size[0]<size[1]
         text_rows=portrait_screen_rows(shot.get("screenTexts",[])) if portrait else []
         bg=background(size,shot); full=shot.get("artwork",{}).get("mode")=="full"
-        actors=[];native_frames={}
+        actors=[];native_frames={};native_child_ids=set()
         for index,p in enumerate([] if full else shot["placements"]):
             who=people[p["characterId"]];model=who.get("nativeModel")
             if not model:
@@ -459,6 +459,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                 shape=mouth_shape_at(lines,cid,t,{},amp,frame_seconds=1/NATIVE_FPS)
                 mouth.append([amp,shape])
             frames=native_cutouts.prepare(model,action,mouth,folder/f'native-{shot["sceneIndex"]}-{index}',cancelled)
+            if model in ("omar-v1","salma-v1"):native_child_ids.add(cid)
             native_frames[cid]=frames;actors.append((p,{"stand":frames[0]},{}))
         distance,angle=scene_camera(scene.get("camera"))
         medium=distance=="medium" and not full and len(actors)<=2
@@ -529,7 +530,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                         rw,rh=actor_dimensions(size,body,len(actors),medium)
                         x=SLOTS[p["position"]]*w
                         if medium:x=.5*w+(x-.5*w)*.72
-                        if (p.get("action") or p.get("pose"))=="walk":
+                        if cid not in native_child_ids and (p.get("action") or p.get("pose"))=="walk":
                             x+=math.sin(t*1.2)*w*.045
                         place(c,body,x,h*(.93 if medium else .87),rh,rw)
                         continue
