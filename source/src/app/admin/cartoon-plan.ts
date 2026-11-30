@@ -28,7 +28,7 @@ export function setSceneWalk(plan:CartoonPlan,sceneIndex:number,characterId:stri
  return {...plan,animation:{...plan.animation,cast,shots}};
 }
 export type StudioFormat="9:16"|"16:9";
-export type SceneArtwork={id:string;revision:number;image:string;mode:"background"|"full";framing?:"fit"|"fill"};
+export type SceneArtwork={id:string;revision:number;image:string;mode:"background"|"full";framing?:"fit"|"fill";layout?:"fit"|"cover"|"circle";entrance?:"none"|"fade"|"slide"};
 export type PropArtwork={id:string;revision:number;image:string;x:number;y:number;size:number;foreground:boolean;stateImage?:string;motion?:"static"|"open"|"close"|"drive";motionStart?:number};
 export type ScreenText={text:string;start:number;end:number;position:"top"|"middle"|"bottom"};
 export type ArtAction="stand"|"walk"|"sit"|"stairs-up"|"stairs-down"|"enter"|"exit"|"eat"|"think"|"tablet";
@@ -74,7 +74,7 @@ export function sceneCameraValue(distance:CameraDistance,angle:CameraAngle):stri
  return angle==="front"?distance:`${distance}:${angle}`;
 }
 export type Scene={seconds:number;visual:string;characters:string;lighting:string;script:string;caption:string;motion:"zoom-in"|"zoom-out"|"static";camera:string;props:string;sound:string};
-export type Animation={version:1;mode:"cartoon";renderer?:"layers-v1";performancePolicy?:PerformancePolicy;cast:Character[];shots:Shot[];subtitles:boolean;music:boolean;musicTrack?:AudioSnapshot;musicVolume:number;speechVolume:number;mouthIntensity:number};
+export type Animation={version:1;mode:"cartoon";pictureAd?:true;renderer?:"layers-v1";performancePolicy?:PerformancePolicy;cast:Character[];shots:Shot[];subtitles:boolean;music:boolean;musicTrack?:AudioSnapshot;musicVolume:number;speechVolume:number;mouthIntensity:number};
 export type CartoonPlan={version:1;approved:false;title:string;campaign:{objective:string;audience:string;keyMessage:string;tone:string;format:string;totalDurationSeconds:number};brand:{palette:string;logoPlacement:string;logoRules:string};concept:string;voiceover:string;musicAndSound:string;cta:string;scenes:Scene[];postProduction:string;openQuestions:string[];productionChecklist:string[];animation:Animation};
 export type Brief={product:string;audience:string;benefit:string;cta:string;style:"story"|"problem"|"intro";background:Shot["background"];seconds:number;castCount:number};
 export const newId=(prefix:string)=>prefix+"-"+Math.random().toString(36).slice(2,11);
