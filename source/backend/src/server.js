@@ -39,7 +39,7 @@ import { buildJourneyInstructions, extractAssistantText } from "./journey-engine
 import { buildVisitorInstructions } from "./visitor-assistant.js";
 import { priceSectorSelection } from "./sector-pricing.js";
 import {activeSystemPromotionsSql,applySystemPromotion,excludedSystemPromotion} from "./system-promotion.js";
-import {publicOwnership,isNewCatalogOffer, ensureOwnership,resolveOwnership,ownershipModes,ownershipLabels,sectorTariff,resetOwnership,isApprovedSystemTierScope,readApprovedSystemOwnership } from "./product-ownership.js";
+import {publicOwnership,isNewCatalogOffer, ensureOwnership,resolveOwnership,ownershipModes,ownershipLabels,sectorTariff,resetOwnership,isApprovedSystemTierScope,readApprovedSystemOwnership,readManualSystemOwnership,systemTariffModes,adminSystemTariffs } from "./product-ownership.js";
 import { calculateUnifiedPricing } from "./pricing-engine.js";
 import { renderContractTemplate, makeContractContext } from "./contract-template-render.js";
 import { verifyInternalPaymentSignature } from "./payment-webhook.js";
@@ -107,6 +107,7 @@ await pool.query(await readFile(new URL("../db/addon_categories_20261126.sql", i
 await pool.query(await readFile(new URL("../db/approved_addon_prices_20261126.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/package_discounts_20261126.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/product_ownership_20261126.sql", import.meta.url), "utf8"));
+await pool.query(await readFile(new URL("../db/system_tariff_editor_20261130.sql",import.meta.url),"utf8"));
 await pool.query(await readFile(new URL("../db/system_promotions_20261130.sql",import.meta.url),"utf8"));
 await pool.query(await readFile(new URL("../db/order_submission_idempotency_stage54.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/site_demo_assets.sql",import.meta.url),"utf8"));
@@ -737,17 +738,33 @@ async function pricedSectorCatalog(db,items,{includeAddons=true,configuration=fa
   const prices=new Map(result.rows.map(row=>[row.scope+":"+row.owner_key+":"+row.code,row]));
   const shared=includeAddons?(await db.query("SELECT code,name,description,price,pricing_type,is_active,is_required,list_price,discount_percent FROM shared_addons ORDER BY sort_order,code")).rows:[];
   const promotions=new Map((await db.query(activeSystemPromotionsSql)).rows.map(row=>[row.target,row]));
+  const cardModes=new Map((await db.query("SELECT system_slug,mode FROM system_card_tariff_preferences WHERE system_slug=ANY($1::text[])",[items.map(item=>item?.slug).filter(Boolean)])).rows.map(row=>[row.system_slug,row.mode]));
   const centralCodes=new Set(shared.map(a=>a.code));
   const activeShared=shared.filter(a=>a.is_active).map(a=>({code:a.code,name:a.name,description:a.description,price:Number(a.price),list_price:Number(a.list_price),discount_percent:Number(a.discount_percent),pricingType:a.pricing_type,isRequired:a.is_required}));
   return Promise.all(items.map(async item=>{
     if(!item||typeof item!=="object")return item;
     const base=prices.get("sector:"+item.slug+":base");
-    const regularPrices=isApprovedSystemTierScope(item.slug)
-      ? await readApprovedSystemOwnership(db,item.slug,{configuration:configuration&&item.published===true})
-      : publicOwnership("sector",item.slug,await ensureOwnership(db,"sector",item.slug,item.name,base?.amount??null));
-    const ownershipPrices=applySystemPromotion(item.slug,regularPrices,promotions);
-    const requiresOwnershipRow=item.slug==="commerce-engine"||isApprovedSystemTierScope(item.slug)||sectorTariff(item.slug);
-    const offer={...item,basePrice:ownershipPrices?.copy?.price??(requiresOwnershipRow?null:base?.amount!=null?Number(base.amount):null),ownershipPrices};
+    const isStore=item.slug==="commerce-engine";
+    const showAll=configuration&&item.published===true;
+    const modeOptions={configuration:!isStore&&item.published===true};
+    const approvedScope=isApprovedSystemTierScope(item.slug);
+    const manuallyManaged=item.slug!=="commerce-engine"&&!approvedScope
+      ? await readManualSystemOwnership(db,item.slug,modeOptions) : undefined;
+    const regularPrices=approvedScope
+      ? await readApprovedSystemOwnership(db,item.slug,modeOptions)
+      : manuallyManaged??publicOwnership("sector",item.slug,await ensureOwnership(db,"sector",item.slug,item.name,base?.amount??null));
+    const effectivePrices=applySystemPromotion(item.slug,regularPrices,promotions);
+    const configured=cardModes.get(item.slug);
+    const featuredMode=configured&&effectivePrices?.[configured] ? configured : "copy";
+    const availableTariffs=systemTariffModes.filter(mode=>effectivePrices?.[mode]).length;
+    const requiresOwnershipRow=isStore||approvedScope||manuallyManaged!==undefined||sectorTariff(item.slug);
+    // Keep the historical base/copy amount and complete checkout contract unchanged.
+    // The listing may additionally expose the one selected, genuinely available headline price.
+    const ownershipPrices=!showAll&&approvedScope
+      ? effectivePrices&&Object.fromEntries([...new Set(["copy",featuredMode])].filter(mode=>effectivePrices[mode]).map(mode=>[mode,effectivePrices[mode]]))
+      : effectivePrices;
+    const offer={...item,basePrice:effectivePrices?.copy?.price??(requiresOwnershipRow?null:base?.amount!=null?Number(base.amount):null),ownershipPrices,
+      ...(!isStore?{featuredMode,availableTariffs}:{})};
     if(!includeAddons)return offer;
     return {...offer,pricedAddons:[...activeShared.filter(a=>!Array.isArray(item.includedAddonCodes)||!item.includedAddonCodes.includes(a.code)),...(Array.isArray(item.pricedAddons)?item.pricedAddons:[]).filter(a=>!centralCodes.has(a.code)&&!reservedAddonCodes.has(a.code)).map(addon=>{
         const price=prices.get("sector_addon:"+item.slug+":"+addon.code);
@@ -1673,6 +1690,68 @@ app.delete("/api/admin/system-promotions/:target",requireAdmin,requirePermission
   if(old.rowCount)await auditChange(client,req.admin.email,"system_promotion.cancelled","sector","00000000-0000-4000-8000-000000000001",old.rows[0],null);
   await client.query("COMMIT");
   res.json({cancelled:Boolean(old.rowCount)});
+ }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
+}));
+// Three exact catalog tiers. The CMS base field is only a historical reference.
+const systemTariffEdit=z.object({
+ listPrice:z.number().finite().min(0).max(99999999).refine(n=>Math.abs(Math.round(n*100)-n*100)<1e-6),
+ version:z.string().max(100).nullable()
+}).strict();
+const systemTariffChanges=z.object({rent:systemTariffEdit.optional(),copy:systemTariffEdit.optional(),code:systemTariffEdit.optional()}).strict().refine(x=>Object.keys(x).length>0);
+async function findTariffSystem(db,key,{lock=false}={}){
+ if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key)||key.length>100||key==="commerce-engine")return null;
+ const {rows}=await db.query("SELECT content FROM site_pages WHERE slug='catalog' AND locale='ar'"+(lock?" FOR SHARE":""));
+ return rows[0]?.content?.items?.find(x=>x?.slug===key&&!x.archived)??null;
+}
+const readFeaturedSystemMode=async(db,key)=>(await db.query("SELECT mode FROM system_card_tariff_preferences WHERE system_slug=$1",[key])).rows[0]?.mode??"copy";
+app.put("/api/admin/system-tariffs/:key/featured",requireAdmin,requirePermission("products"),route(async(req,res)=>{
+ const {key}=req.params;
+ const modes=z.enum(["rent","copy","code"]);
+ const parsed=z.object({mode:modes,previousMode:modes}).strict().safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"اختر طريقة تسعير للعرض."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  if(!await findTariffSystem(client,key,{lock:true})){await client.query("ROLLBACK");return res.status(404).json({error:"النظام غير متاح."});}
+  await client.query("SELECT pg_advisory_xact_lock(20261130,hashtext($1))",[key]);
+  const previous=await readFeaturedSystemMode(client,key);
+  if(previous!==parsed.data.previousMode){await client.query("ROLLBACK");return res.status(409).json({error:"اختيار البطاقة اتغيّر من جلسة تانية. حدّث الصفحة."});}
+  const {mode}=parsed.data,prices=await adminSystemTariffs(client,key,{lock:true});
+  if(mode!=="copy"&&!prices[mode]?.online){await client.query("ROLLBACK");return res.status(422).json({error:"احفظ السعر وخلّيه متاح قبل ما تعرضه على البطاقة."});}
+  if(mode==="copy")await client.query("DELETE FROM system_card_tariff_preferences WHERE system_slug=$1",[key]);
+  else await client.query("INSERT INTO system_card_tariff_preferences(system_slug,mode) VALUES($1,$2) ON CONFLICT(system_slug) DO UPDATE SET mode=EXCLUDED.mode",[key,mode]);
+  await auditChange(client,req.admin.email,"system_tariffs.featured_updated","sector","00000000-0000-4000-8000-000000000001",{key,mode:previous},{key,mode});
+  await client.query("COMMIT");res.json({featuredMode:mode});
+ }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
+}));
+app.get("/api/admin/system-tariffs/:key",requireAdmin,requirePermission("products"),route(async(req,res)=>{
+ const {key}=req.params;
+ if(!await findTariffSystem(pool,key))return res.status(404).json({error:"النظام غير متاح للتسعير."});
+ res.set("Cache-Control","private, no-store").json({prices:await adminSystemTariffs(pool,key),featuredMode:await readFeaturedSystemMode(pool,key)});
+}));
+app.patch("/api/admin/system-tariffs/:key",requireAdmin,requirePermission("products"),route(async(req,res)=>{
+ const {key}=req.params;
+ const parsed=systemTariffChanges.safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"أدخل سعرًا صحيحًا بالجنيه المصري (حتى منزلتين عشريتين)."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  if(!await findTariffSystem(client,key,{lock:true})){await client.query("ROLLBACK");return res.status(404).json({error:"النظام غير متاح للتسعير."});}
+  await client.query("SELECT pg_advisory_xact_lock(20261130,hashtext($1))",[key]);
+  const before=await adminSystemTariffs(client,key,{lock:true});
+  for(const mode of systemTariffModes){
+   const edit=parsed.data[mode];
+   if(!edit)continue;
+   if(edit.version!==(before[mode]?.version??null)){await client.query("ROLLBACK");return res.status(409).json({error:"اتغيّر السعر من جلسة تانية. حدّث الأسعار وجرّب تاني."});}
+   if(before[mode])await client.query("UPDATE product_ownership_prices SET list_price=$3,approved_manual_list_price=$3 WHERE scope='sector' AND owner_key=$1 AND mode=$2",[key,mode,edit.listPrice]);
+   else{
+    const inserted=await client.query("INSERT INTO product_ownership_prices(scope,owner_key,mode,list_price,initial_price,approved_manual_list_price) VALUES('sector',$1,$2,$3,$3,$3) ON CONFLICT DO NOTHING",[key,mode,edit.listPrice]);
+    if(!inserted.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"اتغيّر السعر من جلسة تانية. حدّث الأسعار وجرّب تاني."});}
+   }
+  }
+  const prices=await adminSystemTariffs(client,key);
+  await auditChange(client,req.admin.email,"system_tariffs.updated","sector","00000000-0000-4000-8000-000000000001",{key,prices:before},{key,prices});
+  await client.query("COMMIT");res.json({prices});
  }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
 }));
 // Independent tariff administration for both product types.

@@ -10,7 +10,7 @@ import { findSector } from "@/lib/sector-catalog";
 import {englishTemplateFeatures} from "@/lib/sector-en";
 import { loadGuestWorkspace, loadAccountWorkspace, saveGuestWorkspace } from "@/lib/customer-workspace";
 import {normalizeCatalogSectors,resolvePlacement} from "@/lib/catalog-sectors";
-import {SystemPromotionPrice,useCurrentOwnership} from "@/components/system-promotion-price";
+import SystemHeadlinePrice from "@/components/system-headline-price";
 import SystemThumbnail,{CatalogCoverCredit} from "@/components/system-thumbnail";
 import AddonPrice from "@/components/addon-price";
 import AddonGroups from "@/components/addon-groups";
@@ -44,8 +44,6 @@ const builtInOptionCodes = new Set(["language", "logo", "brand", "writing", "seo
 function HomeSystemOfferCard({item,locale,featured=false,assetId}:{item:HomeCatalogItem;locale:"ar"|"en";featured?:boolean;assetId?:string}){
  const en=locale==="en",base=en?"/en":"",t=(ar:string,english:string)=>en?english:ar;
  const demoHref=base+"/catalog/"+encodeURIComponent(item.slug)+"?fullscreen=1"+(featured?"&featuredHome=1":"");
- const copyPrice=useCurrentOwnership(item.ownershipPrices)?.copy;
- const basePrice=item.basePrice;
  return <article className="package-card home-system-card" data-home-system-card={item.slug} data-home-package-system={featured?undefined:item.slug}>
   <div className="home-system-card-media">
    <a href={demoHref} className="home-system-card-cover" aria-label={t("معاينة ","Preview ")+item.name}><SystemThumbnail slug={item.slug} name={item.name} assetId={assetId||item.previewAssetId} imageUrl={item.imageUrl} height={156}/></a>
@@ -53,7 +51,7 @@ function HomeSystemOfferCard({item,locale,featured=false,assetId}:{item:HomeCata
   </div>
   <h3 title={item.name}>{item.name}</h3><p className="home-system-card-description" title={item.description}>{item.description}</p>
   <div className="package-price home-system-card-price">
-   {typeof copyPrice?.price==="number"&&Number.isFinite(copyPrice.price)&&copyPrice.price>=0?<strong>{copyPrice.promotion?<SystemPromotionPrice price={copyPrice} locale={locale} label={t("النسخة التشغيلية:","Licensed copy:")}/>:<>{t("النسخة التشغيلية:","Licensed copy:")} <AddonPrice item={copyPrice} locale={locale}/></>}</strong>:typeof basePrice==="number"&&Number.isFinite(basePrice)&&basePrice>=0?<strong>{t("السعر الأساسي:","Base price:")} {en?englishPrice(basePrice):formatEgp(basePrice)}</strong>:<strong>{t("السعر حسب العرض","Price on request")}</strong>}
+   <SystemHeadlinePrice item={item} locale={locale} placement="home"/>
    <small>{t("قبل الضرائب والإضافات","Before taxes and add-ons")}</small>
   </div>
   <a className="button button-outline package-cta" href={demoHref}>{t("معاينة تفاعلية","Interactive demo")} ←</a>

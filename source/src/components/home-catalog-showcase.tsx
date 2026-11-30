@@ -2,13 +2,13 @@
 import {useEffect,useMemo,useState} from "react";
 import Link from "next/link";
 import {normalizeCatalogSectors,resolvePlacement,type CatalogSector} from "@/lib/catalog-sectors";
-import {SystemPromotionPrice,useCurrentOwnership} from "@/components/system-promotion-price";
+import SystemHeadlinePrice,{type SystemHeadlineOffer} from "@/components/system-headline-price";
 import SystemThumbnail from "@/components/system-thumbnail";
 import {englishCatalogSectors,englishSectorLabel,englishSubcategoryLabel,englishTemplateLabel,englishTemplateFeatures} from "@/lib/sector-en";
 import {type SectorTemplate} from "@/lib/sector-catalog";
 
 type PricedAddon={code:string;name:string;price:number;pricingType:"fixed"|"monthly"|"yearly"};
-export type HomeCatalogItem=SectorTemplate&{
+export type HomeCatalogItem=SectorTemplate&SystemHeadlineOffer&{
  published?:boolean;archived?:boolean;sortOrder?:number;imageUrl?:string;demoSlug?:string;previewHtml?:string;hasPreviewHtml?:boolean;previewAssetId?:string;
  sectorId?:string;subcategoryId?:string;basePrice?:number|null;ownershipPrices?:import("@/components/ownership-selector").OwnershipPrices|null;pricedAddons?:PricedAddon[];
 };
@@ -22,12 +22,6 @@ type Props={
 const safeImage=(url?:string)=>Boolean(url&&(/^(\/api\/site-media\/[0-9a-f-]{36})/i.test(url)||/^https:\/\//i.test(url)));
 const money=(amount:number,locale:"ar"|"en"="ar")=>locale==="en"?`${amount.toLocaleString("en-EG",{maximumFractionDigits:2})} EGP`:`${amount.toLocaleString("ar-EG",{maximumFractionDigits:2})} ج.م`;
 
-function SystemAmount({item,locale}:{item:HomeCatalogItem;locale:"ar"|"en"}){
- const copy=useCurrentOwnership(item.ownershipPrices)?.copy;
- const price=copy?.price??(typeof item.basePrice==="number"&&Number.isFinite(item.basePrice)&&item.basePrice>=0?item.basePrice:null);
- const en=locale==="en",label=en?"Licensed copy total:":"إجمالي النسخة التشغيلية:";
- return <small style={{fontWeight:800,color:"#203958"}}>{copy?<SystemPromotionPrice price={copy} locale={locale} label={label}/>:price===null?(en?"Custom quote required":"التكلفة وفق عرض سعر مخصص"):label+" "+money(price,locale)}</small>;
-}
 export default function HomeCatalogShowcase({selectedSlug,selectedAddons,onSelect,onToggleAddon,locale="ar"}:Props){const en=locale==="en";const t=(ar:string,english:string)=>en?english:ar;const base=en?"/en":"";
  const [items,setItems]=useState<HomeCatalogItem[]>([]);
  const [sectors,setSectors]=useState<CatalogSector[]>([]);
@@ -100,7 +94,7 @@ export default function HomeCatalogShowcase({selectedSlug,selectedAddons,onSelec
      <h4 style={{margin:0,color:"#203958",fontSize:20}}>{item.icon} {en?englishTemplateLabel(item.slug,item.name):item.name}</h4>
      <p style={{margin:0,color:"#66788b",lineHeight:1.7,flex:1}}>{en?englishTemplateLabel(item.slug,item.description,"description"):item.description}</p>
      <p style={{margin:0,fontSize:14,fontWeight:600,color:"#66788b"}}>{(en?englishTemplateFeatures(item.slug,item.features||[]):item.features||[]).slice(0,3).join(" · ")}</p>
-     <SystemAmount item={item} locale={locale}/>
+     <SystemHeadlinePrice item={item} locale={locale} placement="showcase"/>
      <div className="hc-actions"><Link href={`${base}/catalog/${encodeURIComponent(item.slug)}`}>{t("جرّب النموذج ↗","Try this demo ↗")}</Link><button type="button" onClick={()=>choose(item)}>{t("اختيار وإضافة تفاصيل ←","Choose & customize →")}</button></div>
     </article>;
    })}</div>
