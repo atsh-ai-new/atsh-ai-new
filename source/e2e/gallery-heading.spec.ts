@@ -47,20 +47,22 @@ test("homepage system controls share one fold and packages remain separate",asyn
   await expect(page.locator(".cms-edit-cards > details > summary").getByText(title,{exact:true})).toHaveCount(0);
  }
  await systems.locator(":scope > summary").click();
- await expect(systems.getByLabel("عنوان المعرض",{exact:true})).toHaveValue(systemContent.galleryHeading);
+ await expect(systems).toHaveAttribute("open","");
+ const galleryHeading=systems.locator('section[aria-label="عنوان معرض الأنظمة المخصصة"] label').filter({hasText:"عنوان المعرض"}).locator("textarea");
+ await expect(galleryHeading).toHaveValue(systemContent.galleryHeading);
  await expect(systems.getByLabel("عنوان قسم الأنظمة الجاهزة للمعاينة")).toHaveValue(systemContent.featuredSystemsHeading);
  const beside=systems.getByRole("region",{name:"الأنظمة بجوار الباقات — ٦ مداخل قابلة للتحكم"});
  await expect(beside.getByRole("switch")).toHaveCount(6);
  await expect(systems.getByRole("region",{name:"الأنظمة المميزة في الرئيسية",exact:true}).locator("details")).toHaveCount(4);
- await systems.getByLabel("عنوان المعرض",{exact:true}).fill("عنوان جديد");
+ await galleryHeading.fill("عنوان جديد");
  await beside.getByRole("switch").first().uncheck();
  await packages.locator(":scope > summary").click();
- await expect(packages.getByLabel("عنوان الباقات",{exact:true})).toHaveValue(systemContent.packagesTitle);
+ await expect(packages.locator("label").filter({hasText:"عنوان الباقات"}).locator("textarea")).toHaveValue(systemContent.packagesTitle);
  await page.getByRole("button",{name:"حفظ المسودة",exact:true}).click();
  await expect.poll(()=>saved).toEqual({...systemContent,galleryHeading:"عنوان جديد",packageSystemVisibility:[false,true,true,true,true,true],packageSystemSlugs:systemContent.packageSystemSlugs});
  await page.getByLabel("لغة المحتوى").selectOption("en");
- await expect(systems.getByLabel("عنوان المعرض",{exact:true})).toHaveValue("Gallery");
+ await expect(galleryHeading).toHaveValue("Gallery");
  await systems.locator(":scope > summary").click();
- await expect(systems.getByLabel("عنوان المعرض",{exact:true})).toBeVisible();
+ await expect(galleryHeading).toBeVisible();
  await expect(systems.getByRole("region",{name:"الأنظمة بجوار الباقات — ٦ مداخل قابلة للتحكم"})).toHaveCount(0);
 });
