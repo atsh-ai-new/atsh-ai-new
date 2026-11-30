@@ -8,6 +8,7 @@ import {normalizeCatalogSectors,resolvePlacement,type CatalogSector} from "@/lib
 import {loadGuestWorkspace,saveGuestWorkspace} from "@/lib/customer-workspace";
 import SystemThumbnail,{CatalogCoverCredit} from "@/components/system-thumbnail";
 import {ThemeThumbnail} from "@/components/commerce-library";
+import "@/components/home-store-entrance.css";
 import {themes} from "../../commerce-engine/src/themes.js";
 import {englishCatalogSectors,englishTemplateLabel,englishTemplateFeatures} from "@/lib/sector-en";
 type Item=SectorTemplate&{published?:boolean;archived?:boolean;sortOrder?:number;imageUrl?:string;previewUrl?:string;previewHtml?:string;hasPreviewHtml?:boolean;previewAssetId?:string;sectorId?:string;subcategoryId?:string;basePrice?:number|null;ownershipPrices?:import("@/components/ownership-selector").OwnershipPrices|null};
@@ -64,7 +65,10 @@ export default function CatalogPage({locale="ar",initialCatalog}:{locale?:"ar"|"
    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,145px),1fr))",gap:8,margin:"14px 0"}}>{Array.from({length:6},(_,i)=>marketingCopy("marketingCatalogBenefit"+(i+1))).filter(Boolean).map(label=><span key={label} style={{fontSize:14,fontWeight:600,color:"#203958"}}>✓ {label}</span>)}</div>
    {notice&&<small role="status" style={{color:"#99660b"}}>{notice}</small>}
   </section>
-  <Link href={base+"/stores"} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,background:"#e6f0ed",border:"1px solid #b9d3cd",padding:16,borderRadius:13,margin:"12px 0 18px",textDecoration:"none",color:"#1c4a4a"}}><span><strong>{t("مكتبة المتاجر الإلكترونية","E-commerce design library")}</strong><small style={{display:"block",marginTop:5}}>{t("168 إعداد تصميم · 21 نشاط · معاينة تفاعلية","168 design presets · 21 industries · interactive preview")}</small></span><strong>↗</strong></Link>
+  <Link href={base+"/stores"} className="catalog-store-entry">
+   <div className="catalog-store-copy"><small>ATSH AI / COMMERCE STUDIO</small><strong>{t("مكتبة المتاجر الإلكترونية","E-commerce design library")}</strong><span>{t("168 تصميمًا · 21 نشاطًا · 5 مجالات","168 designs · 21 industries · 5 fields")}</span><span>{t("تجربة بيع وشراء كاملة من عرض المنتجات إلى إدارة الطلب والتسليم.","Explore the full buyer and merchant journey, from discovery to delivery.")}</span><b>{t("استكشف المتاجر ↗","Explore stores ↗")}</b></div>
+   <div className="catalog-store-visual" aria-hidden="true">{["beauty-atelier","kids-gridline","food-grove"].map(id=><img key={id} src={"/store-identities/"+id+".webp"} alt="" loading="lazy"/>)}</div>
+  </Link>
   <nav aria-label={t("القطاعات الرئيسية","Industry sectors")} style={{display:"flex",gap:9,overflowX:"auto",padding:"0 0 14px",marginBottom:14}}>
    <button type="button" aria-pressed={sectorId==="all"} onClick={()=>{setSectorId("all");setSubId("all");}} style={{flexShrink:0,border:"1px solid #ccd6e1",borderRadius:12,padding:"11px 15px",background:sectorId==="all"?"#203958":"white",color:sectorId==="all"?"white":"#203958",cursor:"pointer"}}>{t("كل القطاعات","All sectors")}</button>
    {published.map(sector=><button key={sector.id} type="button" aria-pressed={sectorId===sector.id} onClick={()=>{setSectorId(sector.id);setSubId("all");}} style={{flexShrink:0,border:"1px solid #ccd6e1",borderRadius:12,padding:"11px 15px",background:sectorId===sector.id?"#203958":"white",color:sectorId===sector.id?"white":"#203958",cursor:"pointer"}}>{sector.icon} {sector.name}</button>)}

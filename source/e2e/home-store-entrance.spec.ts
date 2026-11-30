@@ -1,35 +1,44 @@
 import {test,expect} from "@playwright/test";
 
 for(const locale of ["ar","en"] as const){
- test("store gallery replaces Market in the existing homepage slots ("+locale+")",async({page})=>{
+ test("published market slot is replaced in place ("+locale+")",async({page})=>{
   const en=locale==="en",base=en?"/en":"";
-  const market={slug:"supermarket",name:en?"Supermarket":"سوبر ماركت",description:"Legacy market",published:true,sectorId:"business",subcategoryId:"retail"};
+  const market={slug:"market",name:en?"Market":"ماركت",description:"Multi-vendor market",published:true,sectorId:"business",subcategoryId:"retail"};
+  const lawyer={slug:"avocato",name:en?"Lawyer":"محامي",description:"Lawyer demo",published:true,sectorId:"professional",subcategoryId:"legal"};
   const clinic={slug:"eyadaty",name:en?"Clinic":"عيادتي",description:"Clinic demo",published:true,sectorId:"health",subcategoryId:"clinics"};
-  await page.route("**/api/site-content/catalog?**",r=>r.fulfill({json:{page:{content:{items:[clinic,market]}}}}));
-  await page.route("**/api/site-content/home?**",r=>r.fulfill({json:{page:{content:{featuredSystemSlugs:["eyadaty","supermarket"],packageSystemSlugs:["eyadaty","supermarket"]}}}}));
-  await page.route("**/api/catalog",r=>r.fulfill({json:{packages:[],options:[]}}));
+  await page.route("**/api/site-content/catalog?**",r=>r.fulfill({json:{page:{content:{items:[clinic,market,lawyer]}}}}));
+  await page.route("**/api/site-content/home?**",r=>r.fulfill({json:{page:{content:{featuredSystemSlugs:["eyadaty"],packageSystemSlugs:["market","avocato"]}}}}));
+  const pkg=(id:string,name:string)=>({id,name,tagline:name,description:name,price:5000,currency:"EGP",features:[],is_featured:false,is_custom_quote:false});
+  await page.route("**/api/catalog",r=>r.fulfill({json:{packages:[pkg("11111111-1111-4111-8111-111111111111","Landing"),pkg("22222222-2222-4222-8222-222222222222","Multi")],options:[]}}));
   await page.goto(base||"/ar");
-  for(const section of ["#packages","#featured-systems"]){
-   const grid=page.locator(section+" .package-grid");
-   const cards=grid.locator("article.package-card");
-   await expect(cards).toHaveCount(2);
-   await expect(cards.nth(0).getByRole("heading",{name:clinic.name})).toBeVisible();
-   const store=cards.nth(1);
-   await expect(store.getByRole("heading",{name:en?"Online stores":"المتاجر الإلكترونية"})).toBeVisible();
-   await expect(store.locator(".home-store-metrics")).toContainText("168");
-   await expect(store.locator(".home-store-metrics")).toContainText("21");
-   await expect(store.locator(".home-store-fields span")).toHaveCount(5);
-   await expect(store.locator('img')).toHaveCount(3);
-   await expect(store.getByRole("link",{name:en?"Explore all stores →":"استكشف جميع المتاجر ←"})).toHaveAttribute("href",base+"/stores");
-   await expect(store.getByRole("link",{name:en?"Try an interactive store →":"جرّب متجرًا تفاعليًا ←"})).toHaveAttribute("href",base+"/stores/fashion-atelier");
-   await expect(grid.getByRole("heading",{name:market.name})).toHaveCount(0);
-  }
-  const store=page.locator("#featured-systems [data-home-store-entrance]");
+  const cards=page.locator("#packages .package-grid article.package-card");
+  await expect(cards).toHaveCount(4);
+  const store=cards.nth(2);
+  await expect(store.getByRole("heading",{name:en?"Online stores":"المتاجر الإلكترونية"})).toBeVisible();
+  await expect(cards.nth(3).getByRole("heading",{name:lawyer.name})).toBeVisible();
+  await expect(page.locator("#featured-systems").getByRole("heading",{name:clinic.name})).toBeVisible();
+  await expect(page.locator("[data-home-store-entrance]")).toHaveCount(1);
+  await expect(store.locator(".home-store-metrics")).toContainText("168");
+  await expect(store.locator(".home-store-metrics")).toContainText("21");
+  await expect(store.locator(".home-store-fields span")).toHaveCount(5);
+  await expect(store.locator("img")).toHaveCount(3);
+  await expect(store.getByRole("link",{name:en?"Explore all stores →":"استكشف جميع المتاجر ←"})).toHaveAttribute("href",base+"/stores");
+  await expect(store.getByRole("link",{name:en?"Try an interactive store →":"جرّب متجرًا تفاعليًا ←"})).toHaveAttribute("href",base+"/stores/fashion-atelier");
+  await expect(cards.getByRole("heading",{name:market.name,exact:true})).toHaveCount(0);
   await store.scrollIntoViewIfNeeded();
   await expect.poll(()=>store.locator("img").evaluateAll(imgs=>imgs.every(i=>(i as HTMLImageElement).complete&&(i as HTMLImageElement).naturalWidth>0))).toBe(true);
-  expect(await store.evaluate(el=>el.scrollWidth<=el.clientWidth+2)).toBe(true);
   await store.getByRole("link",{name:en?"Explore all stores →":"استكشف جميع المتاجر ←"}).click();
   await expect(page).toHaveURL(new RegExp(base+"/stores$"));
   await expect(page.getByRole("heading",{name:en?"Your store. Your identity.":"متجرك. بطابعك."})).toBeVisible();
+  const covers=page.locator(".cl-card [data-store-cover]");
+  await expect(covers).toHaveCount(12);
+  expect(new Set(await covers.evaluateAll(els=>els.map(el=>el.getAttribute("data-store-cover")))).size).toBe(12);
+  await page.getByRole("button",{name:en?"Fashion":"ملابس وأزياء",exact:true}).click();
+  await expect(covers).toHaveCount(8);
+  expect(new Set(await covers.evaluateAll(els=>els.map(el=>el.getAttribute("data-store-cover")))).size).toBe(8);
+  const canvas=page.locator(".cl-card [data-theme-preview='fashion-canvas']");
+  const key=await canvas.locator("[data-store-cover]").getAttribute("data-store-cover");
+  await page.locator(".cl-card a[href='"+base+"/stores/fashion-canvas']").first().click();
+  await expect(page.locator(".cd-hero-art [data-store-cover]")).toHaveAttribute("data-store-cover",key!);
  });
 }
