@@ -4,6 +4,7 @@ import Link from "next/link";
 import {themes,sectors} from "../../commerce-engine/src/themes.js";
 import {storeVisualIdentity} from "@/lib/store-visual-identity";
 import CommerceArt from "./commerce-preview-art";
+import CommerceProductPhoto from "./commerce-product-photo";
 import {commerceFields,profiles} from "@/lib/commerce-experience";
 import {designNotes} from "@/lib/commerce-demo-data";
 import "./commerce-preview.css";
@@ -17,7 +18,7 @@ const variables=(t:Theme)=>({"--shop-accent":t.accent,"--shop-bg":t.bg,"--shop-i
 export function ThemeThumbnail({theme,storeVisual=false,en=false}:{theme:Theme;storeVisual?:boolean;en?:boolean}){
  const visual=storeVisual?storeVisualIdentity(theme.id,en):undefined;
  const photo=visual?.photo??(storeVisual?"/store-identities/"+profiles[theme.sector].hero+".webp":undefined);
- return <div aria-hidden="true" className={"commerce-thumb thumb-"+theme.layout} style={variables(theme)}><div className="ct-toolbar"><b>ATSH</b><span></span><i></i></div><div className="ct-home"><div className="ct-copy"><small>THE COLLECTION</small><strong>{visual?.name??theme.name.split(" · ")[0]}</strong><span>Discover now</span></div><div className="ct-art">{photo?<div className="ct-identity-photo" style={{backgroundImage:`url(${photo})`}}/>:<CommerceArt sector={theme.sector} accent={theme.accent}/>}</div></div><div className="ct-products">{[0,1,2].map(i=><div key={i}><CommerceArt sector={theme.sector} accent={theme.accent} index={i}/><span></span></div>)}</div></div>
+ return <div aria-hidden="true" className={"commerce-thumb thumb-"+theme.layout} style={variables(theme)}><div className="ct-toolbar"><b>ATSH</b><span></span><i></i></div><div className="ct-home"><div className="ct-copy"><small>THE COLLECTION</small><strong>{visual?.name??theme.name.split(" · ")[0]}</strong><span>Discover now</span></div><div className="ct-art">{photo?<div className="ct-identity-photo" style={{backgroundImage:`url(${photo})`}}/>:<CommerceArt sector={theme.sector} accent={theme.accent}/>}</div></div><div className="ct-products">{[0,1,2].map(i=><div key={i}><CommerceProductPhoto sector={theme.sector} accent={theme.accent} familyIndex={i*4} label="" /><span></span></div>)}</div></div>
 }
 export default function CommerceLibrary({locale}:{locale:"ar"|"en"}){
  const en=locale==="en",base=en?"/en":"",t=(a:string,b:string)=>en?b:a;

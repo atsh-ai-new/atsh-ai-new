@@ -36,7 +36,7 @@ export function experienceProducts(sector:string,themeId:string){
  const profile=profiles[sector]; const rows=profile.products.split(";").map((s,i)=>{const [name,en,price]=s.split("|");return {name,en,price:Number(price),category:Math.floor(i/4)}});
  // Three actual sellable SKUs per product family, with independently priced options.
  const style=themeId.split("-").at(-1); const offset=["canvas","pulse","atelier","gridline","nightshift","grove","folio","swift"].indexOf(style??"");
- return rows.flatMap((r,i)=>profile.options.map((opt,j)=>({id:themeId+"-"+i+"-"+j, name:r.name+" · "+opt[0],en:r.en+" · "+opt[1], category:r.category,price:Math.round(r.price*(1+j*.22)/5)*5,stock:6+(i*7+j*3+Math.max(0,offset))%24,tag:i%3===0?"مختارات":i%3===1?"جديد":"الأكثر طلبًا",variant:[opt[1]],option:opt, sku:sector.toUpperCase()+"-"+String(i+1).padStart(2,"0")+"-"+(j+1)}))).sort((a,b)=>(a.category+Math.max(0,offset))%3-(b.category+Math.max(0,offset))%3);
+ return rows.flatMap((r,i)=>profile.options.map((opt,j)=>({id:themeId+"-"+i+"-"+j, name:r.name+" · "+opt[0],en:r.en+" · "+opt[1], category:r.category,familyIndex:i,price:Math.round(r.price*(1+j*.22)/5)*5,stock:6+(i*7+j*3+Math.max(0,offset))%24,tag:i%3===0?"مختارات":i%3===1?"جديد":"الأكثر طلبًا",variant:[opt[1]],option:opt, sku:sector.toUpperCase()+"-"+String(i+1).padStart(2,"0")+"-"+(j+1)}))).sort((a,b)=>(a.category+Math.max(0,offset))%3-(b.category+Math.max(0,offset))%3);
 }
 export type ExperienceProduct=ReturnType<typeof experienceProducts>[number];
 export type OrderLine={id:string;name:string;en:string;price:number;quantity:number};
