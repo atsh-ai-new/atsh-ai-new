@@ -1132,6 +1132,8 @@ input,textarea,select,option,optgroup{font-weight:500}
 .cms-edit-fold[open]>.cms-edit-fold-label .cms-edit-fold-chevron{transform:rotate(180deg)}
 .cms-edit-fold[open]>.cms-edit-fold-body{padding-block-start:10px}
 .cms-edit-fold-label:focus-visible{outline:2px solid #335d88;outline-offset:4px;border-radius:4px}
+.cms-systems-section{border-top:1px solid #e7e5df;padding-block-start:14px;margin-block-start:16px;min-width:0}
+.cms-systems-section>h3{margin:0 0 8px}
 .cms-edit-fold-nested{border:1px solid #e7e5df;border-radius:9px;padding:3px 10px;margin-block:6px}
 .cms-section-editor>.cms-edit-fold-body>header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
 .cms-section-editor>.cms-edit-fold-body>header>div{display:flex;flex-wrap:wrap;gap:5px}
