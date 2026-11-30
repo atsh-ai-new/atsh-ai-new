@@ -21,10 +21,95 @@ CONTACT_PLATES={WORKSHOP_WIDE_ID:"16:9",
 }
 SLOTS={"left":.18,"center-left":.38,"center":.5,"center-right":.62,"right":.82}
 FONT=os.environ.get("STUDIO_FONT","/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
-def img(data):
+def img(data, *, still=False):
     with Image.open(io.BytesIO(base64.b64decode(data,validate=True))) as im:
         if im.format!="WEBP" or im.width*im.height>2073600 or max(im.size)>1920: raise ValueError("Invalid image")
+        if still and getattr(im,"n_frames",1)!=1:raise ValueError("Photo cards require still images")
         return im.convert("RGBA")
+PHOTO_SCENE_MAX=20
+PHOTO_TOTAL_MAX=60
+PHOTO_SCENE_MIN=3
+PHOTO_PLANNED_SCENE_MAX=8
+PHOTO_PLANNED_TOTAL_MAX=32
+PHOTO_CARD_MAX=6
+PHOTO_VOICE_IDS={"egyptian-male","egyptian-male-2","egyptian-female","egyptian-female-2","egyptian-child-male","egyptian-child-female"}
+
+class PhotoAdVoiceTooLong(ValueError):
+    pass
+
+def photo_plan(plan):
+    a=plan["animation"]
+    shots=a["shots"];scenes=plan["scenes"];cast=a["cast"]
+    if (not 1<=len(shots)<=PHOTO_CARD_MAX or len(shots)!=len(scenes) or len(cast)!=1
+        or cast[0].get("nativeModel") or cast[0].get("artwork")
+        or cast[0].get("voice",{}).get("voiceId") not in PHOTO_VOICE_IDS
+        or a.get("music") or a.get("musicTrack") or plan["campaign"]["format"] not in ("9:16","16:9")):
+        raise ValueError("Invalid photo ad")
+    ids=set();indexes=set()
+    for shot in shots:
+        i=shot.get("sceneIndex")
+        if type(i) is not int or i in indexes or i not in range(len(scenes)):
+            raise ValueError("Invalid photo ad scene index")
+        indexes.add(i)
+        scene=scenes[i];seconds=scene.get("seconds")
+        art=shot.get("artwork",{});lines=shot.get("dialogue",[])
+        if (type(seconds) is not int or not PHOTO_SCENE_MIN<=seconds<=PHOTO_PLANNED_SCENE_MAX
+            or scene.get("motion")!="static" or shot.get("placements") or shot.get("props")
+            or shot.get("effect") or art.get("mode")!="full"
+            or art.get("layout") not in ("fit","cover","circle")
+            or art.get("entrance") not in ("none","fade","slide")
+            or not isinstance(art.get("image"),str) or len(art["image"])>245760 or len(lines)!=1):
+            raise ValueError("Invalid photo card")
+        img(art["image"],still=True)  # Fully decode every actual upload before invoking the voice service.
+        line=lines[0];key=line.get("id");start=line.get("start");spoken=line.get("text")
+        if (not isinstance(key,str) or not key or len(key)>64 or not key.isascii()
+            or not all(c.isalnum() or c in "_-" for c in key) or key in ids
+            or not isinstance(spoken,str) or not spoken.strip() or len(spoken)>90
+            or type(start) not in (float,int) or start!=0
+            or line.get("speakerId")!=cast[0]["id"] or line.get("mouthCues")):
+            raise ValueError("Invalid photo narration")
+        ids.add(key)
+    if sum(s["seconds"] for s in scenes)>PHOTO_PLANNED_TOTAL_MAX:
+        raise ValueError("Photo ad exceeds duration limit")
+
+def photo_visual(size,art):
+    """Prepare stills and one antialiased card; use them for every frame."""
+    w,h=size
+    source=img(art["image"])
+    layout=art["layout"]
+    # Always composite on opaque dark navy; uploaded transparencies retain their alpha.
+    bg=Image.new("RGBA",size,(20,27,47,255))
+    if layout=="circle":
+        d=round(min(w,h)*.74)
+        fill=ImageOps.fit(source,(d,d),Image.Resampling.LANCZOS)
+        mask=Image.new("L",(d*3,d*3))
+        ImageDraw.Draw(mask).ellipse((0,0,d*3-1,d*3-1),fill=255)
+        mask=mask.resize((d,d),Image.Resampling.LANCZOS)
+        ring=max(2,round(d*.012))
+        card=Image.new("RGBA",(d+ring*2,d+ring*2), (129,186,247))
+        rim=Image.new("L",(card.width*3,card.height*3))
+        ImageDraw.Draw(rim).ellipse((0,0,rim.width-1,rim.height-1),fill=255)
+        card.putalpha(rim.resize(card.size,Image.Resampling.LANCZOS))
+        opening=Image.new("RGBA",(d,d),(20,27,47,255))
+        opening.alpha_composite(fill)
+        opening.putalpha(mask)
+        card.alpha_composite(opening,(ring,ring))
+    elif layout=="cover":
+        card=ImageOps.fit(source,size,Image.Resampling.LANCZOS)
+    else:
+        card=ImageOps.contain(source,size,Image.Resampling.LANCZOS)
+    x=(w-card.width)//2;y=(h-card.height)//2
+    end=bg.copy();end.alpha_composite(card,(x,y))
+    return bg,card,end,x,y
+
+def photo_frame(visual,entrance,t):
+    bg,card,end,x,y=visual
+    if entrance=="none" or t>=.52:return end.copy()
+    q=1-(1-t/.52)**3
+    if entrance=="fade":return Image.blend(bg,end,q)
+    out=bg.copy();out.alpha_composite(card,(x,y+round((1-q)*bg.height*.28)))
+    return Image.blend(bg,out,min(1,t/.16))
+
 def place(canvas,image,x,y,height,width=None):
     size=(max(1,round(height*image.width/image.height)),max(1,round(height))) if width is None else (max(1,round(width)),max(1,round(height)))
     a=image.resize(size,Image.Resampling.BILINEAR)
@@ -69,15 +154,24 @@ def dialogue_duck_envelope(total, lines):
             gains[i] = min(gains[i], gain)
     return gains
 
-def audio_for_scene(shot,scene,voice,folder,volume,music,music_volume,track=None):
-    total=scene["seconds"]*16000; mix=[0.0]*total; lines=[]
+def audio_for_scene(shot,scene,voice,folder,volume,music,music_volume,track=None,photo=False):
+    total=scene["seconds"]*16000;lines=[]
     last=0
     for l in sorted(shot["dialogue"],key=lambda l:l["start"]):
         audio=folder/(l["id"]+".wav");audio.write_bytes(voice(l["id"]));v=read_pcm(audio);start=round(l["start"]*16000);end=start+len(v)
+        if photo:
+            if not v:raise ValueError("Empty photo narration")
+            # Round up to a full second and leave room after the final sample.
+            needed=(end+1920+15999)//16000
+            if needed>PHOTO_SCENE_MAX:raise PhotoAdVoiceTooLong("Photo narration exceeds shot limit")
+            scene["seconds"]=max(scene["seconds"],needed)
+            total=scene["seconds"]*16000
         if start<last or end>total+480:raise ValueError("Dialogue overlaps or exceeds scene")
         end=min(end,total);last=end
-        for j,k in enumerate(v[:end-start]):mix[start+j]+=k*volume
         lines.append((l,start,end,v))
+    mix=[0.0]*total
+    for _,start,end,v in lines:
+        for j,k in enumerate(v[:end-start]):mix[start+j]+=k*volume
     gains = dialogue_duck_envelope(total, lines) if shot.get("effect") or music else None
     def mix_clip(data,gain,loop=False):
         path=folder/"clip.audio";path.write_bytes(base64.b64decode(data,validate=True));samples=read_pcm(path)
@@ -308,7 +402,7 @@ def label(canvas,text,position):
 PORTRAIT_ROWS=(.185,.265,.345,.425,.505,.600)
 
 @lru_cache(maxsize=96)
-def portrait_label(text,w,h):
+def portrait_label(text,w,h, photo_headline=False):
     """Measure shaped text, wrap without clipping, and cache the painted tile."""
     words=text.split()
     if not words:return None
@@ -318,7 +412,8 @@ def portrait_label(text,w,h):
     def measure(line):
         b=d.textbbox((0,0),line,font=f)
         return b,b[2]-b[0]
-    for points in range(max(12,round(w*.037)),0,-1):
+    preferred=(min(w*.060,h*.095) if photo_headline else w*.037)
+    for points in range(max(12,round(preferred)),0,-1):
         f=ImageFont.truetype(FONT,points)
         lines=[]; current=""
         for word in words:
@@ -330,7 +425,7 @@ def portrait_label(text,w,h):
         boxes=[measure(line) for line in lines]
         width=max(m for _,m in boxes)
         height=sum(b[3]-b[1] for b,_ in boxes)+gap*(len(lines)-1)
-        if len(lines)<=2 and width<=allowed and height+2*pad<=h*.072:break
+        if len(lines)<=2 and width<=allowed and height+2*pad<=h*(.13 if photo_headline else .072):break
     else:return None
     tile=Image.new("RGBA",(width+2*pad,height+2*pad)); d=ImageDraw.Draw(tile)
     d.rounded_rectangle((0,0,tile.width-1,tile.height-1),radius=pad,fill=(17,25,45,235))
@@ -339,6 +434,13 @@ def portrait_label(text,w,h):
         d.text(((tile.width-extent)//2-b[0],y-b[1]),line,font=f,fill="white")
         y+=b[3]-b[1]+gap
     return tile
+
+def paint_photo_headline(canvas,text):
+    tile=portrait_label(text,*canvas.size,True)
+    if tile is None:return
+    w,h=canvas.size
+    center=.205 if h>w else .15
+    canvas.alpha_composite(tile,((w-tile.width)//2,round(h*center-tile.height/2)))
 
 def portrait_screen_rows(screen_texts):
     # Reserve row 0 for a headline and row 5 for timed dialogue. Assign
@@ -401,6 +503,11 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
         cache=None
     native_used=False
     a=plan["animation"]
+    photo=a.get("pictureAd") is True
+    if photo:
+        if require_godot:raise ValueError("Photo ads require the raster worker")
+        photo_plan(plan)
+        cache=None  # New audio length is part of the shot, not the planned duration.
     people={c["id"]:c for c in a["cast"]}
     if any(c.get("nativeModel") for c in people.values()):
         if native_cutouts is None:raise ValueError("Native cast runtime unavailable")
@@ -419,9 +526,10 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
         return data
     stage("layered_voices")
     prepared=[]
+    photo_seconds=0
     for shot in sorted(a["shots"],key=lambda s:s["sceneIndex"]):
         if cancelled():raise RuntimeError("cancelled")
-        index=shot["sceneIndex"]; scene=plan["scenes"][index]
+        index=shot["sceneIndex"]; scene=dict(plan["scenes"][index]) if photo else plan["scenes"][index]
         audio=folder/f"audio-{index}.wav"; out=folder/f"scene-{index}.mp4"
         voice_dependencies=[(voice_keys or {}).get(line["id"]) for line in shot["dialogue"]]
         key=None
@@ -433,7 +541,10 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
             key=fingerprint(identity)
             if cache.restore(scope,"video",key,out) and cache.restore(scope,"pcm",key,audio):
                 prepared.append((shot,scene,audio,out,None,key));continue
-        audio,lines=audio_for_scene(shot,scene,cached_voice,folder,a["speechVolume"],a["music"],a["musicVolume"],a.get("musicTrack"))
+        audio,lines=audio_for_scene(shot,scene,cached_voice,folder,a["speechVolume"],a["music"],a["musicVolume"],a.get("musicTrack"),photo=photo)
+        if photo:
+            photo_seconds+=scene["seconds"]
+            if photo_seconds>PHOTO_TOTAL_MAX:raise PhotoAdVoiceTooLong("Photo narration exceeds total runtime")
         prepared.append((shot,scene,audio,out,lines,key))
     stage("layered_rendering"); files=[]; audio_files=[]
     for shot,scene,audio,out,lines,key in prepared:
@@ -442,7 +553,10 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
             files.append(out);audio_files.append(audio);continue
         portrait=size[0]<size[1]
         text_rows=portrait_screen_rows(shot.get("screenTexts",[])) if portrait else []
-        bg=background(size,shot); full=shot.get("artwork",{}).get("mode")=="full"
+        photo_layers=photo_visual(size,shot["artwork"]) if photo else None
+        photo_settled=(photo_layers[2].tobytes() if photo and not
+                       (scene.get("caption") or shot.get("screenTexts") or a["subtitles"]) else None)
+        bg=None if photo else background(size,shot); full=shot.get("artwork",{}).get("mode")=="full"
         actors=[];native_frames={};native_child_ids=set()
         for index,p in enumerate([] if full else shot["placements"]):
             who=people[p["characterId"]];model=who.get("nativeModel")
@@ -461,7 +575,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
             frames=native_cutouts.prepare(model,action,mouth,folder/f'native-{shot["sceneIndex"]}-{index}',cancelled)
             if model in ("omar-v1","salma-v1"):native_child_ids.add(cid)
             native_frames[cid]=frames;actors.append((p,{"stand":frames[0]},{}))
-        distance,angle=scene_camera(scene.get("camera"))
+        distance,angle=("wide","front") if photo else scene_camera(scene.get("camera"))
         medium=distance=="medium" and not full and len(actors)<=2
         legacy_medium=medium and angle=="front"
         box=(camera_window(size,distance,angle,camera_focus(size,actors,shot["dialogue"]) if distance=="close" else (.5,.5))
@@ -507,11 +621,16 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                     analysis_failed=True
         props=[(p,img(p["image"]),img(p["stateImage"]) if p.get("stateImage") else None) for p in shot.get("props",[])]
         cmd=["ffmpeg","-nostdin","-loglevel","error","-y","-f","rawvideo","-pix_fmt","rgba","-s",f"{size[0]}x{size[1]}","-r",str(FPS),"-i","-","-an","-c:v","libx264","-threads","2","-preset","veryfast","-crf","23","-pix_fmt","yuv420p",str(out)]
+        if photo:cmd[-1:-1]=["-maxrate","2400k","-bufsize","4800k"]
         proc=subprocess.Popen(cmd,stdin=subprocess.PIPE)
         try:
             for frame in range(scene["seconds"]*FPS):
                 if cancelled():raise RuntimeError("cancelled")
-                t=frame/FPS; c=bg.copy();w,h=size
+                t=frame/FPS
+                if photo_settled is not None and (t>=.52 or shot["artwork"]["entrance"]=="none"):
+                    proc.stdin.write(photo_settled)
+                    continue
+                c=photo_frame(photo_layers,shot["artwork"]["entrance"],t) if photo else bg.copy();w,h=size
                 def draw_props(front):
                     for p,im,state in props:
                         if p["foreground"]!=front:continue
@@ -553,14 +672,18 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                 if scene["motion"]!="static" and not grounded:
                     f=1+.06*(t/scene["seconds"] if scene["motion"]=="zoom-in" else 1-t/scene["seconds"]);c=ImageOps.fit(c.resize((round(w*f),round(h*f)),Image.Resampling.BILINEAR),size) if f==1 else c.resize((round(w*f),round(h*f)),Image.Resampling.BILINEAR).crop(((round(w*f)-w)//2,(round(h*f)-h)//2,(round(w*f)+w)//2,(round(h*f)+h)//2))
                 if portrait:
-                    if scene.get("caption"):paint_portrait_label(c,scene["caption"],0)
+                    if scene.get("caption"):
+                        if photo:paint_photo_headline(c,scene["caption"])
+                        else:paint_portrait_label(c,scene["caption"],0)
                     for s,row in text_rows:
                         if s["start"]<=t<s["end"]:paint_portrait_label(c,s["text"],row)
                     if a["subtitles"]:
                         for l,start,end,_ in lines:
                             if start<=t*16000<end:paint_portrait_label(c,l["text"],5)
                 else:
-                    if scene.get("caption"):label(c,scene["caption"],"top")
+                    if scene.get("caption"):
+                        if photo:paint_photo_headline(c,scene["caption"])
+                        else:label(c,scene["caption"],"top")
                     for s in shot.get("screenTexts",[]):
                         if s["start"]<=t<s["end"]:label(c,s["text"],s["position"])
                     if a["subtitles"]:

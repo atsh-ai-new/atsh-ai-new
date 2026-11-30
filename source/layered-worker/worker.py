@@ -1,7 +1,7 @@
 """Persistent single-job server worker; no inbound socket or public secret."""
 import json, os, re, tempfile, threading, time, urllib.request, urllib.error, urllib.parse
 from pathlib import Path
-from render import render
+from render import PhotoAdVoiceTooLong, render
 from cinema_conform import conform
 from preview_cache import PreviewCache
 from auto_mouth import executable as auto_mouth_executable
@@ -28,6 +28,7 @@ def process(api,job,cache=None,cinema=None,godot_motion=None,godot_pilot=False,n
     id,token=job["id"],job["jobToken"]
     if not UUID.fullmatch(id) or not KEY.fullmatch(token):raise ValueError("Invalid job")
     status={"stage":"layered_running",**({} if cinema else {"mouthCues":True,"shotCache":not godot_pilot})};stop=threading.Event();cancel=threading.Event()
+    if native_cutouts is None and not cinema and not godot_pilot:status["pictureAds"]=True
     if native_cutouts is not None and not cinema and not godot_pilot:
         status["nativeModels"]=native_cutouts.digest
         if native_cutouts.kids_motion:status["nativeKidsMotion"]=True
@@ -81,7 +82,7 @@ def process(api,job,cache=None,cinema=None,godot_motion=None,godot_pilot=False,n
     except Exception as e:
         print("Layered job failed:",type(e).__name__,flush=True)
         if not cancel.is_set():
-            try:api.call(result,{"status":"failed"},token)
+            try:api.call(result,{"status":"failed",**({"reason":"picture_ad_voice_too_long"} if isinstance(e,PhotoAdVoiceTooLong) else {})},token)
             except Exception:pass
     finally:stop.set();thread.join(timeout=45)
 def main():
@@ -105,6 +106,7 @@ def main():
         from native_cutout import NativeCutouts
         native_cutouts=NativeCutouts(ordinary_native_root,os.environ["STUDIO_NATIVE_MODELS_SHA256"],os.environ["STUDIO_NATIVE_MODELS_BLENDER"])
     cap={"shotCache":True,"mouthCues":True,**({"nativeModels":native_cutouts.digest} if native_cutouts else {})}
+    if native_cutouts is None and not cinema and not godot_pilot:cap["pictureAds"]=True
     if native_cutouts and native_cutouts.kids_motion:cap["nativeKidsMotion"]=True
     claim_endpoint="/api/integrations/layered-worker/claim"
     if godot_pilot:

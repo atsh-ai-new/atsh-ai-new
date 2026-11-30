@@ -1,5 +1,6 @@
 "use client";
 
+import StudioPhotoAd,{emptyPhotoAd,validatePhotoAd,StudioPhotoAdStart,StudioPhotoAdReview,type CardStyles} from "./studio-photo-ad";
 import StudioPacingReview from "./studio-pacing-review";
 import StudioEditorialBoard from "./studio-editorial-board";
 import StudioCinemaReview,{type StudioCinemaPilot} from "./studio-cinema-review";
@@ -143,6 +144,7 @@ function DuetStepControls({options,visual,disabled,onChange}:{
 }
 export default function CartoonStudio(){
  const [brief,setBrief]=useState<Brief>(defaults),[plan,setPlan]=useState<CartoonPlan|null>(null),[draft,setDraft]=useState<Saved|null>(null),[items,setItems]=useState<Saved[]>([]),[service,setService]=useState<Status>({aiConfigured:false,characterVideoConfigured:false}),[step,setStep]=useState(0),[active,setActive]=useState(0),[busy,setBusy]=useState(false),[msg,setMsg]=useState(""),[error,setError]=useState(""),[dirty,setDirty]=useState(false),[consent,setConsent]=useState(false),[video,setVideo]=useState(""),[ideaFile,setIdeaFile]=useState<File|null>(null);
+ const [photoStyles,setPhotoStyles]=useState<CardStyles>({}),[photoUploading,setPhotoUploading]=useState(false);
  const [libraryOpen,setLibraryOpen]=useState(false);
  const [libraryMounted,setLibraryMounted]=useState(false);
  const openLibrary=()=>{setLibraryMounted(true);setLibraryOpen(true);};
@@ -191,8 +193,8 @@ export default function CartoonStudio(){
   check();const timer=setInterval(check,30000);return()=>{alive=false;clearInterval(timer);};
  },[voiceCheck]);
  const quickVoice=quickAsset?.payload.voice||{pitch:0,speed:1,intonation:1};
- const [layered,setLayered]=useState<{configured:boolean;online:boolean;shotCache?:boolean;mouthCues?:boolean;nativeModels?:boolean;nativeWomen?:boolean;nativeKids?:boolean;nativeKidsMotion?:boolean;cinemaPilot?:StudioCinemaPilot}>({configured:false,online:false});
- useEffect(()=>{let alive=true;const check=()=>req<{configured:boolean;online:boolean;shotCache?:boolean;mouthCues?:boolean;nativeModels?:boolean;nativeWomen?:boolean;nativeKids?:boolean;nativeKidsMotion?:boolean;cinemaPilot?:StudioCinemaPilot}>("/layered/status").then(v=>{if(alive)setLayered(v)}).catch(()=>{});void check();const timer=setInterval(()=>void check(),15000);return()=>{alive=false;clearInterval(timer)}},[]);
+ const [layered,setLayered]=useState<{configured:boolean;online:boolean;shotCache?:boolean;mouthCues?:boolean;nativeModels?:boolean;nativeWomen?:boolean;nativeKids?:boolean;nativeKidsMotion?:boolean;pictureAds?:boolean;cinemaPilot?:StudioCinemaPilot}>({configured:false,online:false});
+ useEffect(()=>{let alive=true;const check=()=>req<{configured:boolean;online:boolean;shotCache?:boolean;mouthCues?:boolean;nativeModels?:boolean;nativeWomen?:boolean;nativeKids?:boolean;nativeKidsMotion?:boolean;pictureAds?:boolean;cinemaPilot?:StudioCinemaPilot}>("/layered/status").then(v=>{if(alive)setLayered(v)}).catch(()=>{});void check();const timer=setInterval(()=>void check(),15000);return()=>{alive=false;clearInterval(timer)}},[]);
  const refresh=async()=>{const [s,l]=await Promise.all([req<Status>("/status"),req<{drafts:Saved[]}>("?renderer=layers-v1")]);setService(s);setItems(l.drafts.filter(d=>d.renderer==="layers-v1"));};
  useEffect(()=>{void refresh().catch(e=>setError(e.message));},[]);
  useEffect(()=>()=>{if(video)URL.revokeObjectURL(video);},[video]);
@@ -205,7 +207,7 @@ export default function CartoonStudio(){
   const blob=await r.blob();
   if(ticket===videoRequest.current){videoFile.current=blob;setVideo(URL.createObjectURL(blob));setPreviewPlan(normalize(renderedPlan));}
  }
- useEffect(()=>{if(draft?.status!=="generating")return;let alive=true;const id=draft.id;const poll=async()=>{try{const x=await req<{draft:Saved}>("/"+id);if(!alive)return;setDraft(x.draft);if(x.draft.status==="video_ready"){await getVideo(id,x.draft.production_plan);setMsg("الفيديو جاهز.");void refresh();}else if(x.draft.status!=="generating"){setError(x.draft.productionError==="character_cancelled"?"تم إلغاء الإنتاج.":"لم يكتمل الإنتاج؛ راجع مدد الحوار ثم أعد المحاولة.");void refresh();}}catch(e){if(alive)setError(String(e));}};const timer=setInterval(()=>void poll(),5000);void poll();return()=>{alive=false;clearInterval(timer);};},[draft?.id,draft?.status]);
+ useEffect(()=>{if(draft?.status!=="generating")return;let alive=true;const id=draft.id;const poll=async()=>{try{const x=await req<{draft:Saved}>("/"+id);if(!alive)return;setDraft(x.draft);if(x.draft.status==="video_ready"){await getVideo(id,x.draft.production_plan);setMsg("الفيديو جاهز.");void refresh();}else if(x.draft.status!=="generating"){setError(x.draft.productionError==="character_cancelled"?"تم إلغاء الإنتاج.":x.draft.productionError==="picture_ad_voice_too_long"?"التعليق أطول من مدة الإخراج المتاحة. قصّر نص بطاقة أو قسّمه على أكتر من إعلان؛ مفيش كلام اتقص.":"لم يكتمل الإنتاج؛ راجع مدد الحوار ثم أعد المحاولة.");void refresh();}}catch(e){if(alive)setError(String(e));}};const timer=setInterval(()=>void poll(),5000);void poll();return()=>{alive=false;clearInterval(timer);};},[draft?.id,draft?.status]);
  const locked=busy||draft?.status==="generating";
  const change=(f:(p:CartoonPlan)=>CartoonPlan)=>{if(!locked&&plan){setPlan(f(plan));setDirty(true);setConsent(false);}};
  const changeA=(f:(a:CartoonPlan["animation"])=>CartoonPlan["animation"])=>change(p=>({...p,animation:reconcileEffects(f(p.animation))}));
@@ -269,7 +271,7 @@ export default function CartoonStudio(){
   })}}));
  });
  const normalize=(p:CartoonPlan):CartoonPlan=>({...p,animation:reconcileEffects({...p.animation,shots:[...p.animation.shots].sort((a,b)=>a.sceneIndex-b.sceneIndex)})});
- const load=(id:string)=>run(async()=>{const x=await req<{draft:Saved}>("/"+id);if(x.draft.production_plan.animation?.renderer!=="layers-v1")throw Error("هذا المشروع من المسار السابق وغير متاح هنا.");setDraft(x.draft);setIdeaTitle("");setIdeaBackground(null);setSuggestion(null);setPlan(normalize(x.draft.production_plan));setDirty(false);setConsent(false);setActive(0);setLibraryOpen(false);setStep(x.draft.status==="generating"||x.draft.has_video?4:1);resetVideo();if(x.draft.has_video)await getVideo(id,x.draft.production_plan);});
+ const load=(id:string)=>run(async()=>{const x=await req<{draft:Saved}>("/"+id);if(x.draft.production_plan.animation?.renderer!=="layers-v1")throw Error("هذا المشروع من المسار السابق وغير متاح هنا.");setDraft(x.draft);setIdeaTitle("");setIdeaBackground(null);setSuggestion(null);setPlan(normalize(x.draft.production_plan));setDirty(false);setConsent(false);setActive(0);setLibraryOpen(false);setStep(x.draft.status==="generating"||x.draft.has_video?4:x.draft.production_plan.animation.pictureAd?5:1);resetVideo();if(x.draft.has_video)await getVideo(id,x.draft.production_plan);});
  function seedSuggestion(){
   if(!plan)return;
   setIdeaCastMode("keep");setIdeaHeroes({});
@@ -358,7 +360,8 @@ export default function CartoonStudio(){
   await previewSuggestion(normalize(j.suggestion.productionPlan),false);
  });
  const policy=plan?performancePolicyFor(plan.animation):{mode:"none" as const};
- const errors=plan?[...validateCartoon(plan),...plan.scenes.flatMap((s,i)=>s.visual.trim()?[]:["المشهد "+(i+1)+": اكتب توجيه المشهد، أو استخدم «لقطة ثابتة»."])]:[];
+ const pictureAd=plan?.animation.pictureAd===true;
+ const errors=plan?(pictureAd?validatePhotoAd(plan):[...validateCartoon(plan),...plan.scenes.flatMap((s,i)=>s.visual.trim()?[]:["المشهد "+(i+1)+": اكتب توجيه المشهد، أو استخدم «لقطة ثابتة»."])]):[];
  const productionErrors=plan?[...plan.animation.cast.flatMap(c=>(!isStudioCairoVoice(c.voice.voiceId)||voiceStatus(voiceRoster,c.voice.voiceId)!=="available")&&plan.animation.shots.some(shot=>shot.dialogue.some(line=>line.speakerId===c.id))?["صوت "+c.name+" المحدد غير متاح حاليًا. راجعه أو اختار صوتًا تاني بنفسك."]:[]),...plan.animation.shots.flatMap((shot,i)=>{
   if(shot.artwork?.mode==="full")return [];
   return shot.placements.flatMap(placement=>{
@@ -386,13 +389,14 @@ export default function CartoonStudio(){
   if(temporary&&!service.studioWorkspace)throw Error("المعاينة المؤقتة بتتجهز على السيرفر. جرّب تاني بعد التحديث.");
   const fork=temporary&&draft?.id&&draft.studioSaved!==false;
   const id=fork?undefined:draft?.id;
-  const body={title:p.title,briefMarkdown:draft?.brief_markdown||"خطة إنتاج إعلاني كرتوني. "+p.concept,productionPlan:p,status,
+  const body={title:p.title,briefMarkdown:draft?.brief_markdown||(pictureAd?"خطة إنتاج إعلان بالصور. ":"خطة إنتاج إعلاني كرتوني. ")+p.concept,productionPlan:p,status,
    ...(service.studioWorkspace?{studioSaved:!temporary,...(fork?{studioTargetId:draft.id}:{})}:{})};
   const out=await req<{draft:Saved}>(id?"/"+id:"/manual",id?"PATCH":"POST",body);
   setDraft(out.draft);setPlan(normalize(out.draft.production_plan));setDirty(false);if(!keepPreview)resetVideo();void refresh().catch(()=>{});return out.draft;
  }
  const produce=(oneShot=false)=>run(async()=>{
   if(!layered.online)throw Error("محرك السيرفر غير متصل.");
+  if(pictureAd&&!layered.pictureAds)throw Error("عامل إخراج إعلانات الصور مش متاح حاليًا.");
   if(productionErrors.length)throw Error(productionErrors.join(" "));
   const d=draft?.status==="reviewed"&&draft.studioSaved===false&&!dirty?draft:await save("reviewed",true,Boolean(video));
   if(!d)throw Error("تعذر تجهيز المعاينة المؤقتة.");
@@ -553,13 +557,14 @@ export default function CartoonStudio(){
  return <div className="cartoon-studio" dir="rtl">
  <section className="cartoon-hero"><div><small>ATSH AI / CONTENT STUDIO</small><h2>استوديو إنتاج الفيديو</h2><p>من الفكرة إلى فيديو أفقي أو رأسي. شخصيات، مشاهد، أصوات وإخراج على السيرفر.</p></div><div className="cartoon-status"><span className={layered.online?"cs-ready":"cs-wait"}>{layered.online?"● الاستوديو متصل":layered.configured?"● العامل غير متصل":"● إعداد السيرفر مطلوب"}</span><small>الأنيميشن على السيرفر: {layered.online?"متصل":layered.configured?"بانتظار العامل":"غير مهيأ"}</small></div></section>
  <nav className="cartoon-steps" aria-label="أقسام الاستوديو">
-   <button type="button" aria-pressed={libraryOpen} className={libraryOpen?"active":""} onClick={openLibrary}>المكتبة</button>
+   <button type="button" aria-pressed={libraryOpen} className={libraryOpen?"active":""} disabled={photoUploading} onClick={openLibrary}>المكتبة</button>
    <button type="button" aria-pressed={!libraryOpen} className={!libraryOpen?"active":""} onClick={()=>setLibraryOpen(false)}>مشروع</button>
  </nav>
  {libraryMounted&&<div hidden={!libraryOpen}><StudioAssets/></div>}
  {!libraryOpen&&<nav className="cartoon-mode" aria-label="مساحة المشروع">
-  <button type="button" aria-pressed={step===0} className={step===0?"active":""} onClick={()=>setStep(0)}>المشروعات المحفوظة</button>
-  <button type="button" aria-pressed={step!==0} className={step!==0?"active":""} onClick={()=>{setStep(draft?.status==="generating"?4:ideaTitle?2:1);if(!plan&&!ideaTitle)setNewForm(true);}}>إنشاء إعلان</button>
+  <button type="button" aria-pressed={step===0} className={step===0?"active":""} disabled={photoUploading} onClick={()=>setStep(0)}>المشروعات المحفوظة</button>
+  <button type="button" aria-pressed={step!==0&&!pictureAd} className={step!==0&&!pictureAd?"active":""} disabled={pictureAd&&(locked||photoUploading)} onClick={()=>{if(pictureAd){if(dirty&&!window.confirm("تسيب تعديلات إعلان الصور من غير حفظ؟"))return;setPlan(null);setDraft(null);setDirty(false);setIdeaTitle("");resetVideo();setNewForm(true);setStep(1);return;}setStep(draft?.status==="generating"?4:ideaTitle?2:1);if(!plan&&!ideaTitle)setNewForm(true);}}>إنشاء إعلان</button>
+  <button type="button" aria-pressed={step!==0&&pictureAd} className={step!==0&&pictureAd?"active":""} disabled={photoUploading||(locked&&!pictureAd)} onClick={()=>{if(pictureAd&&plan){setStep(locked?4:step===6?6:5);return;}if(dirty&&!window.confirm("تسيب تعديلات إعلان الشخصيات من غير حفظ؟"))return;setPlan(emptyPhotoAd());setPhotoStyles({});setDraft(null);setDirty(false);setIdeaTitle("");setSuggestion(null);setMsg("");setError("");resetVideo();setStep(6);}}>إعلان بالصور</button>
  </nav>}
  {!libraryOpen&&step===0&&layered.cinemaPilot&&<StudioCinemaReview key={layered.cinemaPilot.id} pilot={layered.cinemaPilot}/>}
  {!libraryOpen&&step===0&&<section className="admin-content-card cartoon-panel">
@@ -568,7 +573,7 @@ export default function CartoonStudio(){
   <div className="cartoon-projects">{items.filter(i=>i.studioSaved!==false).map(i=><article key={i.id}>
     <strong>{i.title}</strong><small>{i.status==="video_ready"?"جاهز":i.status==="generating"?"قيد الإنتاج":"مسودة"}</small>
     <div className="cartoon-actions">
-     <button type="button" onClick={()=>{if(draft?.id===i.id){setStep(draft?.has_video||draft?.status==="generating"?4:1);return;}if(!dirty||window.confirm("فتح مشروع آخر دون حفظ التعديلات؟"))void load(i.id)}} disabled={busy||draft?.status==="generating"&&draft?.id!==i.id}>فتح المشروع</button>
+     <button type="button" onClick={()=>{if(draft?.id===i.id){setStep(draft?.has_video||draft?.status==="generating"?4:pictureAd?5:1);return;}if(!dirty||window.confirm("فتح مشروع آخر دون حفظ التعديلات؟"))void load(i.id)}} disabled={busy||draft?.status==="generating"&&draft?.id!==i.id}>فتح المشروع</button>
      {service.studioWorkspace&&<button type="button" disabled={locked||i.status==="generating"} onClick={()=>void deleteProject(i)}>حذف المشروع</button>}
     </div></article>)}</div>
  </section>}
@@ -604,7 +609,13 @@ export default function CartoonStudio(){
  </section>}
  {!plan&&ideaAssistant()}
  {!plan&&step===2&&!libraryOpen&&<div><button type="button" className="button button-outline" disabled={locked} onClick={startManualProject}>كمّل من غير المساعد</button></div>}
- {plan&&step>0&&!libraryOpen&&<><section className="cartoon-project-summary"><strong>{plan.title}</strong><span>{plan.animation.cast.length} شخصيات</span><span>{plan.scenes.length} مشاهد</span><span>{plan.scenes.reduce((n,s)=>n+s.seconds,0)} ثانية</span>{dirty&&<small>تعديلات لم تُحفظ</small>}</section>
+ {plan&&step>0&&!libraryOpen&&<><section className="cartoon-project-summary"><strong>{plan.title}</strong><span>{pictureAd?"تعليق صوتي":plan.animation.cast.length+" شخصيات"}</span><span>{plan.scenes.length} مشاهد</span><span>{plan.scenes.reduce((n,s)=>n+s.seconds,0)} ثانية</span>{dirty&&<small>تعديلات لم تُحفظ</small>}</section>
+ {step===6&&pictureAd&&<StudioPhotoAdStart plan={plan} onOpen={(p,styles)=>{if(p!==plan){change(()=>p);setPhotoStyles(old=>({...old,...styles}));}setStep(5);}}/>}
+ {step===5&&pictureAd&&<><StudioPhotoAd plan={plan} onChange={p=>change(()=>p)} roster={voiceRoster} disabled={locked} onError={setError} styles={photoStyles} setStyles={setPhotoStyles} onUpload={setPhotoUploading}/><div className="cartoon-actions">
+  <button type="button" className="button button-outline" disabled={locked||photoUploading} onClick={()=>setStep(6)}>مساعد الفكرة أو إكمال يدوي</button>
+  <button type="button" className="button button-outline" disabled={locked||photoUploading} onClick={()=>{if(dirty&&!window.confirm("تبدأ إعلان صور جديد من غير حفظ التعديلات؟"))return;setPlan(emptyPhotoAd());setPhotoStyles({});setDraft(null);setDirty(false);resetVideo();setStep(6);}}>إعلان صور جديد</button>
+ </div></>}
+ {step===7&&pictureAd&&<section className="admin-content-card cartoon-panel"><h3>راجع إعلان الصور قبل الإنتاج</h3><StudioPhotoAdReview plan={plan}/><button type="button" className="button button-outline" onClick={()=>setStep(5)}>ارجع للبطاقات</button></section>}
  {step===1&&<section className="admin-content-card cartoon-panel"><h3>شخصيات الإعلان</h3><p>اختار البطل من المكتبة، وبعدها اختار صوته واسمعه من غير رفع أي ملف. صور البطل والمؤثرات إعدادات منفصلة.</p><details className="cartoon-advanced" open>
  <summary>الأصوات القاهرية الستة</summary>
  <p>{voiceRoster===null?"حالة الاتصال بالأصوات لم تتأكد بعد.":cairoStudioVoices.filter(([id])=>voiceStatus(voiceRoster,id)==="available").length+" من 6 متاحين للتوليد. الصوت اللي قيد التجهيز مش هيتشغّل بدل صوت تاني."}</p>
@@ -676,10 +687,10 @@ export default function CartoonStudio(){
  {supportsMouth?<MouthCueEditor cues={l.mouthCues||[]} limit={Math.max(0,Math.round((scene.seconds-l.start)*1000))} onChange={mouthCues=>changeLine(l.id,{mouthCues:mouthCues.length?mouthCues:undefined})}/>:!!l.mouthCues?.length&&<button type="button" className="button button-outline" onClick={()=>changeLine(l.id,{mouthCues:undefined})}>إزالة ضبط الفم غير المدعوم حاليًا</button>}
  </div><button className="button button-outline" type="button" disabled={!editorial&&shot.dialogue.length<=1} onClick={()=>changeShot({dialogue:shot.dialogue.filter(x=>x.id!==l.id)})}>{editorial&&shot.dialogue.length===1?"احذف الجملة وخلي اللقطة من غير حوار":"حذف الجملة"}</button></div>})}<button type="button" className="cartoon-add" disabled={shot.dialogue.length>=4||!shot.placements.length||plan.animation.shots.reduce((n,s)=>n+s.dialogue.length,0)>=12} onClick={()=>changeShot({dialogue:[...shot.dialogue,{id:newId("l"),speakerId:shot.placements[0].characterId,text:"",pronunciation:"",start:shot.dialogue.length===0?.3:Math.min(scene.seconds-.1,Math.max(...shot.dialogue.map(l=>l.start))+2)}]})}>+ إضافة جملة</button><h4>مكساج الصوت والنصوص</h4>{plan.animation.renderer==="layers-v1"&&<><StudioSfx key={active} cast={plan.animation.cast} shot={shot} disabled={locked} onPick={effect=>changeShot({effect})}/><AssetPicker kind="music" category="music" label="موسيقى تصويرية من المكتبة" onPick={a=>{if(a.payload.audio)changeA(x=>({...x,music:true,musicTrack:{id:a.id,revision:a.revision,audio:a.payload.audio!}}))}}/>{plan.animation.musicTrack&&<button type="button" onClick={()=>changeA(x=>({...x,music:false,musicTrack:undefined}))}>إزالة الموسيقى المختارة</button>}<AssetPicker kind="music" category="effect" label="مؤثر أو صوت حيوان للمشهد" onPick={a=>{if(a.payload.audio)changeShot({effect:{id:a.id,revision:a.revision,audio:a.payload.audio}})}}/>{shot.effect&&<button type="button" onClick={()=>changeShot({effect:undefined})}>إزالة المؤثر</button>}</>}<div className="cartoon-grid"><label><input type="checkbox" checked={plan.animation.subtitles} onChange={e=>changeA(a=>({...a,subtitles:e.target.checked}))}/> إظهار ترجمة الحوار</label><label><input type="checkbox" checked={plan.animation.music} disabled={!plan.animation.musicTrack&&!plan.animation.music} onChange={e=>changeA(a=>({...a,music:e.target.checked}))}/> موسيقى من مكتبة السينما</label><Range label="مستوى الموسيقى" value={plan.animation.musicVolume} min={0} max={.3} step={.01} onChange={n=>changeA(a=>({...a,musicVolume:n}))}/><Range label="مستوى الحوار" value={plan.animation.speechVolume} min={.5} max={1.5} step={.05} onChange={n=>changeA(a=>({...a,speechVolume:n}))}/><Range label="شدة حركة الفم" value={plan.animation.mouthIntensity} min={.5} max={1.5} step={.05} onChange={n=>changeA(a=>({...a,mouthIntensity:n}))}/></div></>
  </fieldset></section>}
- {step===4&&<section className="admin-content-card cartoon-panel"><h3>معاينة الفيديو</h3><p>ينتج السيرفر المشاهد والصوت والموسيقى في فيديو واحد. المشهد المصور الكامل يستخدم تعليقًا صوتيًا؛ الأبطال يتحركون وفق الأصول المجهزة.</p>{errors.length>0&&<ul className="cartoon-errors">{errors.map((x,i)=><li key={i}>{x}</li>)}</ul>}{draft?.status==="generating"?<><p role="status">{{layered_queued:"بانتظار عامل السيرفر",layered_running:"تهيئة الإنتاج",layered_voices:"توليد الأصوات",layered_rendering:"إخراج المشاهد"}[draft.progress as "layered_queued"|"layered_running"|"layered_voices"|"layered_rendering"]||"جارٍ الإنتاج"}</p><button className="button button-outline" disabled={busy||draft.cancelRequested} onClick={()=>void run(async()=>{await req("/"+draft.id+"/cancel","POST",{});setDraft({...draft,cancelRequested:true});setMsg("تم طلب الإلغاء.");})}>{draft.cancelRequested?"جارٍ الإلغاء":"إلغاء الإنتاج"}</button></>:<>{!video&&<p>{dirty?"دي إعدادات المشروع الحالية، والفيديو الجديد لسه ما اتعملش.":"الفيديو يظهر هنا بعد ما المحرك يخلّص."}</p>}{plan.scenes.length===1&&plan.animation.shots[0]?.artwork&&<figure style={{margin:"0 0 12px"}}>
+ {step===4&&<section className="admin-content-card cartoon-panel"><h3>معاينة الفيديو</h3><p>{pictureAd?"ينتج السيرفر الصور بالترتيب المختار مع التعليق الصوتي القاهري.":"ينتج السيرفر المشاهد والصوت والموسيقى في فيديو واحد. المشهد المصور الكامل يستخدم تعليقًا صوتيًا؛ الأبطال يتحركون وفق الأصول المجهزة."}</p>{errors.length>0&&<ul className="cartoon-errors">{errors.map((x,i)=><li key={i}>{x}</li>)}</ul>}{draft?.status==="generating"?<><p role="status">{{layered_queued:"بانتظار عامل السيرفر",layered_running:"تهيئة الإنتاج",layered_voices:"توليد الأصوات",layered_rendering:"إخراج المشاهد"}[draft.progress as "layered_queued"|"layered_running"|"layered_voices"|"layered_rendering"]||"جارٍ الإنتاج"}</p><button className="button button-outline" disabled={busy||draft.cancelRequested} onClick={()=>void run(async()=>{await req("/"+draft.id+"/cancel","POST",{});setDraft({...draft,cancelRequested:true});setMsg("تم طلب الإلغاء.");})}>{draft.cancelRequested?"جارٍ الإلغاء":"إلغاء الإنتاج"}</button></>:<>{!video&&<p>{dirty?"دي إعدادات المشروع الحالية، والفيديو الجديد لسه ما اتعملش.":"الفيديو يظهر هنا بعد ما المحرك يخلّص."}</p>}{!pictureAd&&plan.scenes.length===1&&plan.animation.shots[0]?.artwork&&<figure style={{margin:"0 0 12px"}}>
   <img src={assetUrl(plan.animation.shots[0].artwork.image)} alt="خلفية اللقطة المختارة" style={{width:"auto",maxWidth:"100%",height:132,objectFit:"contain",borderRadius:8}}/>
   <figcaption>خلفية اللقطة قبل تركيب وتحريك الشخصية</figcaption>
- </figure>}<div className="cartoon-actions"><button type="button" className="button button-outline" onClick={()=>{setLibraryOpen(false);setStep(1)}}>تعديل الإعلان</button>{video&&previewPlan?.scenes.map((_,i)=><button key={i} type="button" className="button button-outline" onClick={()=>{setActive(i);setLibraryOpen(false);setStep(3);setScrollToScreenplay(true);}}>تعديل اللقطة {i+1}</button>)}</div></>}{video&&<div className="cartoon-result">{(dirty||!draft?.has_video||locked)&&<p>دي آخر نسخة متولّدة، قبل التعديلات الحالية.</p>}<video ref={videoPlayer} controls playsInline src={video}/>{videoFile.current&&<StudioPacingReview key={video} file={videoFile.current} player={videoPlayer} hasBackingTrack={Boolean(previewPlan?.animation.music||previewPlan?.animation.musicTrack||previewPlan?.animation.shots.some(shot=>shot.effect))}/>}<a className="button" href={video} download={(plan.title.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g,"-").slice(0,100)||"ATSH-cartoon")+".mp4"}>تنزيل الفيديو MP4</a>
+ </figure>}<div className="cartoon-actions"><button type="button" className="button button-outline" onClick={()=>{setLibraryOpen(false);setStep(pictureAd?5:1)}}>تعديل الإعلان</button>{!pictureAd&&video&&previewPlan?.scenes.map((_,i)=><button key={i} type="button" className="button button-outline" onClick={()=>{setActive(i);setLibraryOpen(false);setStep(3);setScrollToScreenplay(true);}}>تعديل اللقطة {i+1}</button>)}</div></>}{video&&<div className="cartoon-result">{(dirty||!draft?.has_video||locked)&&<p>دي آخر نسخة متولّدة، قبل التعديلات الحالية.</p>}<video ref={videoPlayer} controls playsInline src={video}/>{videoFile.current&&<StudioPacingReview key={video} file={videoFile.current} player={videoPlayer} hasBackingTrack={Boolean(previewPlan?.animation.music||previewPlan?.animation.musicTrack||previewPlan?.animation.shots.some(shot=>shot.effect))}/>}<a className="button" href={video} download={(plan.title.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g,"-").slice(0,100)||"ATSH-cartoon")+".mp4"}>تنزيل الفيديو MP4</a>
  {service.studioWorkspace&&draft?.has_video&&!dirty&&<section className="cartoon-panel">
   <strong>نقل نسخة من الإعلان</strong>
   <div className="cartoon-actions"><button type="button" className="button button-outline" disabled={locked} onClick={queuePlatform}>إلى فيديوهات المنصة</button>
@@ -692,13 +703,14 @@ export default function CartoonStudio(){
  </section>}
  {service.studioWorkspace&&draft?.has_video&&!dirty&&<button type="button" className="button" disabled={locked||draft.studioSaved===true} onClick={()=>void preserveVideo()}>{draft.studioSaved===true?"الفيديو محفوظ":"حفظ الإعلان"}</button>}
  </div>}</section>}
- {(step===1||step===3)&&<section className="admin-content-card cartoon-panel">
+ {(step===1||step===3||step===5||step===7)&&<section className="admin-content-card cartoon-panel">
+  {pictureAd&&!layered.pictureAds&&<small>عامل إخراج إعلانات الصور مش متاح حاليًا. تقدر تجهّز وتحفظ المسودة.</small>}
   {[...errors,...productionErrors].length>0&&<ul className="cartoon-errors">{[...errors,...productionErrors].map((x,i)=><li key={i}>{x}</li>)}</ul>}
   {draft?.has_video&&<small>الإنتاج بيطلع معاينة مؤقتة. النسخة المحفوظة مش هتتغير إلا لما تضغط «حفظ الإعلان».</small>}
   {!service.studioWorkspace&&<small>المعاينة المؤقتة لسه بتتجهز على السيرفر؛ حدّث الصفحة بعد النشر.</small>}
   <div className="cartoon-actions">
-   {!draft?.studioTargetId&&<button type="button" className="button button-outline" disabled={locked||errors.length>0||!dirty} onClick={()=>void run(async()=>{await save("draft");setMsg("تم حفظ المشروع بطلبك.");})}>حفظ مسودة</button>}
-   <button type="button" className="button" disabled={locked||!service.studioWorkspace||!layered.online||errors.length>0||productionErrors.length>0} onClick={()=>void produce(changedShot>=0)}>{changedShot>=0?"أعد إخراج اللقطة "+(changedShot+1):video||draft?.has_video||draft?.status==="video_ready"?"إعادة الإنتاج":"إنتاج"}</button>
+   {!draft?.studioTargetId&&<button type="button" className="button button-outline" disabled={locked||(pictureAd&&photoUploading)||errors.length>0||!dirty} onClick={()=>void run(async()=>{await save("draft");setMsg("تم حفظ المشروع بطلبك.");})}>حفظ مسودة</button>}
+   <button type="button" className="button" disabled={locked||photoUploading||errors.length>0||(!(pictureAd&&step===5)&&(!service.studioWorkspace||!layered.online||(pictureAd&&!layered.pictureAds)||productionErrors.length>0))} onClick={()=>pictureAd&&step===5?setStep(7):void produce(!pictureAd&&changedShot>=0)}>{pictureAd&&step===5?"التالي":!pictureAd&&changedShot>=0?"أعد إخراج اللقطة "+(changedShot+1):video||draft?.has_video||draft?.status==="video_ready"?"إعادة الإنتاج":"إنتاج"}</button>
    {(video||draft?.has_video)&&<button type="button" className="button button-outline" onClick={()=>setStep(4)}>فتح المعاينة</button>}
   </div>
  </section>}</>}

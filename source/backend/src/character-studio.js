@@ -1,3 +1,4 @@
+import {validatePictureAd,verifyPictureFiles} from "./studio-picture-ad.js";
 import {nativeModelIds,validateNativeModels} from "./studio-native-models.js";
 import {artImage,heroImage,rigSchema,outfitsSchema,audioData,walkCyclesSchema} from "./content-studio-assets.js";
 import { z } from "zod";
@@ -11,7 +12,7 @@ const id=z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
 const positions={"left":.18,"center-left":.38,"center":.5,"center-right":.62,"right":.82};
 const voice=z.object({engine:z.literal("tiny-ar-msa"),voiceId:voiceIdSchema.optional(),pitch:z.number().min(-3).max(3),speed:z.number().min(.8).max(1.2),intonation:z.number().min(.8).max(1.2)}).strict();
 const snapshot=z.object({id:z.string().uuid(),revision:z.number().int().min(1),images:z.array(heroImage).min(1).max(15).refine(v=>new Set(v.map(p=>p.pose)).size===v.length),rig:rigSchema.optional(),outfits:outfitsSchema.optional(),walkAvailable:z.array(z.enum(["right","left","front","back"])).max(4).refine(s=>s.length===new Set(s).size).optional(),walkCycles:walkCyclesSchema.refine(c=>Object.values(c).every(completeWalk),"اختر أربع صور مختلفة لكل اتجاه.").optional()}).strict();
-const sceneArt=z.object({id:z.string().uuid(),revision:z.number().int().min(1),image:artImage,mode:z.enum(["background","full"]),framing:z.enum(["fit","fill"]).optional()}).strict();
+const sceneArt=z.object({id:z.string().uuid(),revision:z.number().int().min(1),image:artImage,mode:z.enum(["background","full"]),framing:z.enum(["fit","fill"]).optional(),layout:z.enum(["fit","cover","circle"]).optional(),entrance:z.enum(["none","fade","slide"]).optional()}).strict();
 const propArt=z.object({id:z.string().uuid(),revision:z.number().int().min(1),image:artImage,x:z.number().min(0).max(1),y:z.number().min(0).max(1),size:z.number().min(.1).max(1),foreground:z.boolean(),stateImage:artImage.optional(),motion:z.enum(["static","open","close","drive"]).optional(),motionStart:z.number().min(0).max(8).optional()}).strict();
 const audioSnapshot=z.object({id:z.string().uuid(),revision:z.number().int().min(1),audio:audioData}).strict();
 const effectSource=z.discriminatedUnion("kind",[
@@ -26,13 +27,14 @@ export const mouthCuesSchema=z.array(mouthCue).max(18).refine(cues=>cues.every((
 const line=z.object({id,speakerId:id,text:z.string().trim().min(1).max(180),pronunciation:z.string().max(180),performance:voicePerformanceSchema.optional(),mouthCues:mouthCuesSchema.optional(),start:z.number().min(0).max(8)}).strict();
 export const LEGACY_SCENE_LIMIT=4;
 export const LAYERED_SCENE_LIMIT=6;
-export const characterAnimationSchema=z.object({version:z.literal(1),mode:z.literal("cartoon"),renderer:z.literal("layers-v1").optional(),performancePolicy:performancePolicySchema.optional(),cast:z.array(character).min(1).max(4),shots:z.array(z.object({sceneIndex:z.number().int().min(0).max(LAYERED_SCENE_LIMIT-1),background:z.enum(["studio","office","technology"]),placements:z.array(placement).max(4),dialogue:z.array(line).max(4),artwork:sceneArt.optional(),props:z.array(propArt).max(2).optional(),effect:sceneEffect.optional(),screenTexts:z.array(z.object({text:z.string().trim().min(1).max(90),start:z.number().min(0).max(8),end:z.number().min(0).max(8),position:z.enum(["top","middle","bottom"])}).strict()).max(3).optional()}).strict()).min(1).max(LAYERED_SCENE_LIMIT),subtitles:z.boolean(),music:z.boolean(),musicTrack:audioSnapshot.optional(),musicVolume:z.number().min(0).max(.3),speechVolume:z.number().min(.5).max(1.5),mouthIntensity:z.number().min(.5).max(1.5)}).strict();
+export const characterAnimationSchema=z.object({version:z.literal(1),mode:z.literal("cartoon"),renderer:z.literal("layers-v1").optional(),pictureAd:z.literal(true).optional(),performancePolicy:performancePolicySchema.optional(),cast:z.array(character).min(1).max(4),shots:z.array(z.object({sceneIndex:z.number().int().min(0).max(LAYERED_SCENE_LIMIT-1),background:z.enum(["studio","office","technology"]),placements:z.array(placement).max(4),dialogue:z.array(line).max(4),artwork:sceneArt.optional(),props:z.array(propArt).max(2).optional(),effect:sceneEffect.optional(),screenTexts:z.array(z.object({text:z.string().trim().min(1).max(90),start:z.number().min(0).max(8),end:z.number().min(0).max(8),position:z.enum(["top","middle","bottom"])}).strict()).max(3).optional()}).strict()).min(1).max(LAYERED_SCENE_LIMIT),subtitles:z.boolean(),music:z.boolean(),musicTrack:audioSnapshot.optional(),musicVolume:z.number().min(0).max(.3),speechVolume:z.number().min(.5).max(1.5),mouthIntensity:z.number().min(.5).max(1.5)}).strict();
 export function refineCharacterPlan(plan,ctx){
   const a=plan.animation;
   if(a)try{validateNativeModels(plan);}catch(error){ctx.addIssue({code:"custom",message:error.message,path:["animation","cast"]});}
   if(a?.renderer!=="layers-v1"&&plan.scenes.length>LEGACY_SCENE_LIMIT)ctx.addIssue({code:"custom",message:"المسار السابق يسمح بأربع لقطات فقط.",path:["scenes"]});
   if(plan.scenes.reduce((sum,scene)=>sum+scene.seconds,0)>32)ctx.addIssue({code:"custom",message:"مجموع مدد اللقطات ما يزيدش عن 32 ثانية.",path:["scenes"]});
   if(!a)return;
+  try{validatePictureAd(plan);}catch(error){ctx.addIssue({code:"custom",message:error.message,path:["animation"]});}
   const fail=(message,path=[])=>ctx.addIssue({code:"custom",message,path:["animation",...path]});
   const ids=new Set(a.cast.map(c=>c.id));if(ids.size!==a.cast.length||new Set(a.cast.map(c=>c.name.trim())).size!==a.cast.length)fail("أسماء وهويات الشخصيات يجب أن تكون مختلفة.");
   if(a.shots.length!==plan.scenes.length||new Set(a.shots.map(s=>s.sceneIndex)).size!==plan.scenes.length)fail("كل مشهد يحتاج إعداد حركة واحد.");
@@ -51,7 +53,7 @@ export function refineCharacterPlan(plan,ctx){
       :!present.has(source.characterId)||!a.cast.some(c=>c.id===source.characterId&&c.artwork?.id===source.assetId))))fail("مصدر مؤثر المشهد التلقائي مش ظاهر.",["shots",s.sceneIndex,"effect"]);
     if(s.screenTexts?.some(t=>t.end<=t.start||t.end>scene.seconds))fail("راجع بداية ونهاية النص الظاهر على الشاشة.");
     const starts=new Set();
-    for(const l of s.dialogue){total++;if(lines.has(l.id)||!present.has(l.speakerId)||l.start>=scene.seconds-.1||starts.has(l.start)||/[A-Za-z]/.test(l.pronunciation||l.text))fail("تأكد من المتكلم ووقت البداية والنطق العربي لكل جملة.");lines.add(l.id);starts.add(l.start);
+    for(const l of s.dialogue){total++;if(lines.has(l.id)||!(a.pictureAd?l.speakerId==="narrator":present.has(l.speakerId))||l.start>=scene.seconds-.1||starts.has(l.start)||/[A-Za-z]/.test(l.pronunciation||l.text))fail("تأكد من المتكلم ووقت البداية والنطق العربي لكل جملة.");lines.add(l.id);starts.add(l.start);
       if(l.mouthCues?.length){
        const placement=s.placements.find(p=>p.characterId===l.speakerId);
        const speaker=a.cast.find(c=>c.id===l.speakerId);
@@ -84,6 +86,7 @@ export function registerCharacterRoutes(app,{pool,requireAdmin,requirePermission
  registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange});
  app.post("/api/admin/content-studio/manual",...auth,route(async(req,res)=>{
   const parsed=updateSchema.safeParse(req.body);if(!parsed.success||!parsed.data.productionPlan.animation)return res.status(400).json({error:parsed.error?.issues[0]?.message||"راجع تفاصيل المشروع."});
+  if(!await verifyPictureFiles(parsed.data.productionPlan))return res.status(400).json({error:"إحدى صور الإعلان تالفة أو مش مدعومة. ارفعها من جديد."});
   const x=parsed.data;const plan={...x.productionPlan,approved:false,campaign:{...x.productionPlan.campaign,totalDurationSeconds:x.productionPlan.scenes.reduce((n,s)=>n+s.seconds,0)}};
   const c=await pool.connect();try{await c.query("BEGIN");
   let target;
