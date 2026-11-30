@@ -1,3 +1,4 @@
+import {nativeRelease,hasNativeModels,validateNativeModels} from "./studio-native-models.js";
 import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
 import {requireCurrentStudioSound} from "./studio-sound-policy.js";
 import {studioCairoVoiceAvailable,synthesizeStudioCairoVoice,resolveVoicePerformance,prepareVoicePerformance} from "./studio-voices.js";
@@ -30,6 +31,7 @@ export function layeredAuthorized(header,secret=process.env.LAYERED_WORKER_TOKEN
 export function layeredInput(plan){
  const a=plan?.animation;
  if(!a||a.renderer!=="layers-v1"||!["9:16","16:9"].includes(plan.campaign.format))throw Error("اختر محرك الأنيميشن 2.5D ومقاس الشاشة.");
+ validateNativeModels(plan);
  requireCurrentStudioSound(a);
  for(const shot of a.shots){
   if(shot.dialogue.some(l=>!studioCairoVoiceAvailable(a.cast.find(c=>c.id===l.speakerId)?.voice.voiceId)))throw Error("أحد أصوات الشخصيات غير مجهز.");
@@ -38,6 +40,7 @@ export function layeredInput(plan){
   if(shot.artwork?.mode==="full")continue;
   for(const p of shot.placements){
    const c=a.cast.find(c=>c.id===p.characterId);
+   if(c?.nativeModel)continue;
    const art=p.outfitId?c?.artwork?.outfits?.find(o=>o.id===p.outfitId):c?.artwork;
    if(!art?.images.some(i=>i.pose==="stand"))throw Error("أضف صورة وقوف لكل بطل من المكتبة.");
    if(!art.rig&&p.gesture!=="idle"&&!art.images.some(i=>i.pose===p.gesture))throw Error("حركة اليدين تحتاج بطلًا مجهزًا بطبقات التحريك أو اختر استماع.");
@@ -63,14 +66,14 @@ export function godotPilotEligible(row,admin){
 }
 export const layeredCancelSQL="UPDATE content_studio_drafts SET status='reviewed',updated_at=now(),production_plan=(production_plan-'_jobToken'-'_jobProgress'-'_rendererJobId'-'_cancelRequested'-'_cinemaManifest'-'_godotPilot')||jsonb_build_object('_productionError','character_cancelled') WHERE id=$1 AND status='generating' AND production_plan->>'_jobProgress' IN ('layered_queued','layered_running','layered_voices','layered_rendering') RETURNING id";
 export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange}){
- let lastSeen=0,lastCacheSeen=0,lastMouthCuesSeen=0,cinemaSeenAt=0,lastCinemaManifest=null,godotSeenAt=0,lastGodotTitle=null;
+ let lastNativeSeen=0,lastNativeRelease=null,lastSeen=0,lastCacheSeen=0,lastMouthCuesSeen=0,cinemaSeenAt=0,lastCinemaManifest=null,godotSeenAt=0,lastGodotTitle=null;
  const base="/api/admin/content-studio",api="/api/integrations/layered-worker";
  const limit=()=>rateLimit({windowMs:60000,limit:40,standardHeaders:"draft-8",legacyHeaders:false});
  const authenticate=(req,res,next)=>{if(!layeredConfigured()||!layeredAuthorized(req.get("authorization")))return res.status(401).end();lastSeen=Date.now();next();};
  app.get(base+"/layered/status",...auth,route(async(req,res)=>{
   const found=req.admin.role==="owner"?studioCinemaConfig():null;
   const cinemaPilot=found?{id:found.id,online:lastCinemaManifest===found.manifest&&Date.now()-cinemaSeenAt<90000}:null;
-  res.set("Cache-Control","no-store").json({configured:layeredConfigured(),online:layeredConfigured()&&Date.now()-lastSeen<90000,shotCache:Date.now()-lastCacheSeen<90000,mouthCues:Date.now()-lastMouthCuesSeen<90000,...(cinemaPilot?{cinemaPilot}:{})});
+  res.set("Cache-Control","no-store").json({configured:layeredConfigured(),online:layeredConfigured()&&Date.now()-lastSeen<90000,shotCache:Date.now()-lastCacheSeen<90000,mouthCues:Date.now()-lastMouthCuesSeen<90000,nativeModels:Boolean(nativeRelease()&&lastNativeRelease===nativeRelease()&&Date.now()-lastNativeSeen<90000),...(cinemaPilot?{cinemaPilot}:{})});
  }));
  app.post(base+"/:id/layered",...auth,limit(),route(async(req,res)=>{
   if(!uuid.test(req.params.id))return res.status(404).end();
@@ -98,6 +101,9 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
    if(pilot&&!cinemaPreviewEligible(q.rows[0].production_plan,pilot)){
     await c.query("ROLLBACK");return res.status(409).json({error:"الخطة الحالية غير مطابقة للنسخة السينمائية المعتمدة."});
    }
+   if(!pilot&&hasNativeModels(row.production_plan)&&(godotPilot||!nativeRelease()||lastNativeRelease!==nativeRelease()||Date.now()-lastNativeSeen>=90000)){
+    await c.query("ROLLBACK");return res.status(503).json({error:"عامل رندر آدم وكريم ثلاثي الأبعاد غير متصل."});
+   }
    try{const plan=pilot?null:layeredInput(q.rows[0].production_plan);
     if(!godotPilot&&Date.now()-lastMouthCuesSeen>=90000&&plan?.animation.shots.some(s=>s.dialogue.some(l=>l.mouthCues?.length)))throw Error("محرك الإخراج المتصل لا يدعم ضبط أشكال الفم بعد.");
    }catch(e){await c.query("ROLLBACK");return res.status(400).json({error:e.message});}
@@ -111,6 +117,9 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
   const configuredCinema=studioCinemaConfig();
   const cinemaClaim=req.body?.cinemaManifest,godotClaim=req.body?.godotPilot;
   const godotTitle=studioGodotPilotTitle();
+  const nativeClaim=req.body?.nativeModels;
+  if(nativeClaim!==undefined&&(godotLane||cinemaClaim!==undefined||!nativeRelease()||nativeClaim!==nativeRelease()))return res.status(409).end();
+  if(nativeClaim!==undefined){lastNativeRelease=nativeClaim;lastNativeSeen=Date.now();}
   const supportsMouthCues=req.body?.mouthCues===true;
   const supportsShotCache=req.body?.shotCache===true;
   if((godotClaim!==undefined)!==godotLane)return res.status(409).end();
@@ -125,8 +134,9 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
    if(supportsMouthCues)lastMouthCuesSeen=Date.now();
   }
   const token=randomBytes(32).toString("hex");
-  const q=await pool.query(`WITH pending AS (SELECT id FROM content_studio_drafts WHERE status='generating' AND production_plan->>'_jobProgress'='layered_queued' AND (CASE WHEN $6::boolean THEN production_plan->'_godotPilot'='true'::jsonb AND title=$7::text ELSE NOT (production_plan ? '_godotPilot') END) AND (($4::text IS NULL AND production_plan->>'_cinemaManifest' IS NULL) OR ($4::text IS NOT NULL AND id=$5::uuid AND production_plan->>'_cinemaManifest'=$4::text)) AND ($4::text IS NOT NULL OR $3::boolean OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(production_plan->'animation'->'shots','[]'::jsonb)) AS shot(value), LATERAL jsonb_array_elements(COALESCE(shot.value->'dialogue','[]'::jsonb)) AS line(value) WHERE jsonb_array_length(COALESCE(line.value->'mouthCues','[]'::jsonb))>0)) AND updated_at>=now()-make_interval(mins => $2::integer) ORDER BY updated_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
-  UPDATE content_studio_drafts d SET updated_at=now(),production_plan=d.production_plan||jsonb_build_object('_jobProgress','layered_running','_jobToken',$1::text) FROM pending WHERE d.id=pending.id RETURNING d.id,d.production_plan,d.updated_by`,[digest(token),contentVideoTimeoutMinutes(),supportsMouthCues,cinemaClaim??null,configuredCinema?.id??null,godotClaim===true,godotClaim===true?godotTitle:null]);
+  const q=await pool.query(`WITH pending AS (SELECT id FROM content_studio_drafts WHERE status='generating' AND production_plan->>'_jobProgress'='layered_queued' AND (CASE WHEN $6::boolean THEN production_plan->'_godotPilot'='true'::jsonb AND title=$7::text ELSE NOT (production_plan ? '_godotPilot') END) AND (($4::text IS NULL AND production_plan->>'_cinemaManifest' IS NULL) OR ($4::text IS NOT NULL AND id=$5::uuid AND production_plan->>'_cinemaManifest'=$4::text)) AND ($4::text IS NOT NULL OR $3::boolean OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(production_plan->'animation'->'shots','[]'::jsonb)) AS shot(value), LATERAL jsonb_array_elements(COALESCE(shot.value->'dialogue','[]'::jsonb)) AS line(value) WHERE jsonb_array_length(COALESCE(line.value->'mouthCues','[]'::jsonb))>0)) AND ($4::text IS NOT NULL OR $8::text IS NOT NULL OR NOT EXISTS (
+      SELECT 1 FROM jsonb_array_elements(COALESCE(production_plan->'animation'->'cast','[]'::jsonb)) AS performer(value) WHERE performer.value ? 'nativeModel')) AND updated_at>=now()-make_interval(mins => $2::integer) ORDER BY updated_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
+  UPDATE content_studio_drafts d SET updated_at=now(),production_plan=d.production_plan||jsonb_build_object('_jobProgress','layered_running','_jobToken',$1::text) FROM pending WHERE d.id=pending.id RETURNING d.id,d.production_plan,d.updated_by`,[digest(token),contentVideoTimeoutMinutes(),supportsMouthCues,cinemaClaim??null,configuredCinema?.id??null,godotClaim===true,godotClaim===true?godotTitle:null,nativeClaim??null]);
   res.set("Cache-Control","no-store");if(!q.rowCount)return res.status(204).end();
   const { _jobToken,_jobProgress,_cinemaManifest,_godotPilot,...plan}=q.rows[0].production_plan;
   const row=q.rows[0];
@@ -142,7 +152,7 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
   const keepPreview=supportsShotCache&&plan._studioSaved===false&&typeof row.updated_by==="string"&&row.updated_by;
   const keys=keepPreview?previewVoiceKeys(plan.animation):null;
   const scope=keys&&Object.values(keys).every(Boolean)?digest(JSON.stringify([row.id,row.updated_by])):null;
-  res.json({id:row.id,jobToken:token,plan,...(scope?{previewCacheScope:scope,previewVoiceKeys:keys}:{})});
+  res.json({id:row.id,jobToken:token,plan,...(hasNativeModels(plan)?{nativeModels:nativeClaim}:{}),...(scope?{previewCacheScope:scope,previewVoiceKeys:keys}:{})});
  });
  // A rollback to an older backend returns 404 here rather than letting the
  // canary worker claim an unrelated ordinary job from the legacy endpoint.

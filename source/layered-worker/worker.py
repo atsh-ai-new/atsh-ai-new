@@ -24,7 +24,7 @@ class API:
             b=r.read(limit+1)
             if len(b)>limit:raise ValueError("Response too large")
             return r.status,b
-def process(api,job,cache=None,cinema=None,godot_motion=None,godot_pilot=False):
+def process(api,job,cache=None,cinema=None,godot_motion=None,godot_pilot=False,native_blender=None,native_cutouts=None):
     id,token=job["id"],job["jobToken"]
     if not UUID.fullmatch(id) or not KEY.fullmatch(token):raise ValueError("Invalid job")
     status={"stage":"layered_running",**({} if cinema else {"mouthCues":True,"shotCache":not godot_pilot})};stop=threading.Event();cancel=threading.Event()
@@ -52,16 +52,25 @@ def process(api,job,cache=None,cinema=None,godot_motion=None,godot_pilot=False):
             keys=job.get("previewVoiceKeys")
             valid=cache and isinstance(scope,str) and KEY.fullmatch(scope) and isinstance(keys,dict) and all(isinstance(v,str) and KEY.fullmatch(v) for v in keys.values())
             manifest=job.get("cinemaManifest")
+            if native_blender and not cinema:
+                raise ValueError("Native preview worker requires the private cinema lane")
             if cinema:
                 root,expected=cinema
                 if manifest!=expected:raise ValueError("worker received a mismatched cinema job")
                 status.update(stage="layered_rendering")
-                output=conform(root,manifest,job["plan"],Path(tmp),cancel.is_set)
+                if native_blender:
+                    from native_cast import build
+                    output=build(root,manifest,job["plan"],Path(tmp),native_blender,cancel.is_set)
+                else:
+                    output=conform(root,manifest,job["plan"],Path(tmp),cancel.is_set)
             elif manifest:
                 raise ValueError("ordinary worker cannot render cinema")
             else:
+                native_job=job.get("nativeModels")
+                if native_job and (native_cutouts is None or native_cutouts.digest!=native_job):
+                    raise ValueError("Native job release mismatch")
                 output=render(job["plan"],voice,Path(tmp),cancel.is_set,lambda s:status.update(stage=s),
-                              cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None,auto_mouth=auto_mouth_executable(),godot_motion=godot_motion,require_godot=godot_pilot)
+                              cache=cache if valid else None,scope=scope if valid else None,voice_keys=keys if valid else None,auto_mouth=auto_mouth_executable(),godot_motion=godot_motion,require_godot=godot_pilot,native_cutouts=native_cutouts if native_job else None)
             if not cancel.is_set():
                 api.call(result,output.read_bytes(),token,"video/mp4")
                 if godot_pilot:print("Native Godot pilot composited and accepted",flush=True)
@@ -79,18 +88,27 @@ def main():
     if (cinema_root or cinema_manifest) and not (cinema_root and KEY.fullmatch(cinema_manifest or "")):
         raise ValueError("cinema workers require a fixed root and manifest")
     cinema=(cinema_root,cinema_manifest) if cinema_root else None
+    native_blender=os.environ.get("STUDIO_NATIVE_CAST_BLENDER")
+    if native_blender and not (cinema and Path(native_blender).is_absolute() and Path(native_blender).is_file()):
+        raise ValueError("native preview needs a fixed Blender runtime and private cinema lane")
     godot_motion=None if cinema else godot_configured()
     godot_pilot=os.environ.get("STUDIO_GODOT_PILOT_ONLY")=="true"
     if godot_pilot and (cinema or godot_motion is None):
         raise ValueError("Godot pilot requires a pinned runtime and no cinema claim")
-    cap={"shotCache":True,"mouthCues":True}
+    native_cutouts=None
+    ordinary_native_root=os.environ.get("STUDIO_NATIVE_MODELS_ROOT")
+    if ordinary_native_root:
+        if cinema or godot_pilot:raise ValueError("Do not mix configured worker lanes")
+        from native_cutout import NativeCutouts
+        native_cutouts=NativeCutouts(ordinary_native_root,os.environ["STUDIO_NATIVE_MODELS_SHA256"],os.environ["STUDIO_NATIVE_MODELS_BLENDER"])
+    cap={"shotCache":True,"mouthCues":True,**({"nativeModels":native_cutouts.digest} if native_cutouts else {})}
     claim_endpoint="/api/integrations/layered-worker/claim"
     if godot_pilot:
         cap={"godotPilot":True,"mouthCues":True,"shotCache":False}
         claim_endpoint="/api/integrations/layered-worker/godot-claim"
     if cinema:
         cap={"cinemaManifest":cinema_manifest}
-        if not (Path(cinema_root) / cinema_manifest / "timeline.json").is_file():
+        if not (Path(cinema_root) / cinema_manifest / ("native.json" if native_blender else "timeline.json")).is_file():
             raise ValueError("cinema package is not mounted")
     with tempfile.TemporaryDirectory(prefix="atsh-preview-cache-") as root:
         cache=PreviewCache(root)
@@ -99,7 +117,7 @@ def main():
                 try:cache.prune()
                 except OSError:pass
                 status,b=api.call(claim_endpoint,cap)
-                if status==200:process(api,json.loads(b),cache,cinema,godot_motion,godot_pilot)
+                if status==200:process(api,json.loads(b),cache,cinema,godot_motion,godot_pilot,native_blender,native_cutouts)
             except urllib.error.HTTPError as e:
                 print("HTTP",e.code,flush=True)
                 if e.code==401 or godot_pilot and e.code==404:raise

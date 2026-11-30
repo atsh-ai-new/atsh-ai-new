@@ -191,8 +191,8 @@ export default function CartoonStudio(){
   check();const timer=setInterval(check,30000);return()=>{alive=false;clearInterval(timer);};
  },[voiceCheck]);
  const quickVoice=quickAsset?.payload.voice||{pitch:0,speed:1,intonation:1};
- const [layered,setLayered]=useState<{configured:boolean;online:boolean;shotCache?:boolean;mouthCues?:boolean;cinemaPilot?:StudioCinemaPilot}>({configured:false,online:false});
- useEffect(()=>{let alive=true;const check=()=>req<{configured:boolean;online:boolean;shotCache?:boolean;mouthCues?:boolean;cinemaPilot?:StudioCinemaPilot}>("/layered/status").then(v=>{if(alive)setLayered(v)}).catch(()=>{});void check();const timer=setInterval(()=>void check(),15000);return()=>{alive=false;clearInterval(timer)}},[]);
+ const [layered,setLayered]=useState<{configured:boolean;online:boolean;shotCache?:boolean;mouthCues?:boolean;nativeModels?:boolean;cinemaPilot?:StudioCinemaPilot}>({configured:false,online:false});
+ useEffect(()=>{let alive=true;const check=()=>req<{configured:boolean;online:boolean;shotCache?:boolean;mouthCues?:boolean;nativeModels?:boolean;cinemaPilot?:StudioCinemaPilot}>("/layered/status").then(v=>{if(alive)setLayered(v)}).catch(()=>{});void check();const timer=setInterval(()=>void check(),15000);return()=>{alive=false;clearInterval(timer)}},[]);
  const refresh=async()=>{const [s,l]=await Promise.all([req<Status>("/status"),req<{drafts:Saved[]}>("?renderer=layers-v1")]);setService(s);setItems(l.drafts.filter(d=>d.renderer==="layers-v1"));};
  useEffect(()=>{void refresh().catch(e=>setError(e.message));},[]);
  useEffect(()=>()=>{if(video)URL.revokeObjectURL(video);},[video]);
@@ -228,7 +228,7 @@ export default function CartoonStudio(){
   const current=c.artwork?.images??[];
   const images:ArtImage[]=[...current.filter(i=>i.pose!==pose),{pose,image}];
   if(images.length>13)throw Error("الحد الأقصى 13 وضعية للبطل.");
-  changeCharacter(c.id,{artwork:{id:crypto.randomUUID(),revision:1,rig:c.artwork?.rig,outfits:c.artwork?.outfits,images:images.sort((a,b)=>Number(b.pose==="stand")-Number(a.pose==="stand"))}});
+  changeCharacter(c.id,{nativeModel:undefined,artwork:{id:crypto.randomUUID(),revision:1,rig:c.artwork?.rig,outfits:c.artwork?.outfits,images:images.sort((a,b)=>Number(b.pose==="stand")-Number(a.pose==="stand"))}});
  });
  const uploadBackground=(file:File)=>void run(async()=>{const image=await encodeArt(file);changeShot({artwork:{id:crypto.randomUUID(),revision:1,image,mode:"background",framing:"fill"}});});
  const uploadProp=(file:File)=>void run(async()=>{const image=await encodeArt(file);changeShot({props:[...(shot?.props||[]),{id:crypto.randomUUID(),revision:1,image,x:.5,y:.74,size:.45,foreground:false}]});});
@@ -364,6 +364,11 @@ export default function CartoonStudio(){
   return shot.placements.flatMap(placement=>{
    const c=plan.animation.cast.find(x=>x.id===placement.characterId);
    const art=placement.outfitId?c?.artwork?.outfits?.find(o=>o.id===placement.outfitId):c?.artwork;
+   if(c?.nativeModel){
+    if(!layered.nativeModels)return ["عامل رندر آدم وكريم ثلاثي الأبعاد غير متصل."];
+    const action=placement.action||placement.pose||"stand";
+    return ["stand","walk"].includes(action)&&!placement.outfitId&&!placement.walkDirection&&placement.gesture==="idle"?[]:["آدم وكريم 3D: اختار الوقوف أو المشي بدون إضافة طقم أو إيماءة."];
+   }
    if(!art?.images.some(x=>x.pose==="stand"))return ["المشهد "+(i+1)+": اختار صورة وقوف لـ"+(c?.name||"الشخصية")+"."];
    if(shot.dialogue.some(line=>line.speakerId===placement.characterId)&&!art.rig&&!art.images.some(x=>x.pose==="talk-open"))
     return ["المشهد "+(i+1)+": أضف وضعية الفم المفتوح أو طبقات التحريك لـ"+c?.name+"."];
@@ -603,7 +608,10 @@ export default function CartoonStudio(){
  <div className="cartoon-actions">{cairoStudioVoices.map(([id,label])=><span key={id} style={{border:"1px solid #ccd7df",borderRadius:8,padding:"4px 8px"}}>
  {label} · {voiceStatusText[voiceStatus(voiceRoster,id)]}
  </span>)}</div>
- </details><fieldset disabled={locked} className="cartoon-cast">{plan.animation.cast.map(c=><article className="cartoon-character" key={c.id}><header>{c.artwork?<img alt={"صورة "+c.name} src={assetUrl(c.artwork.images.find(i=>i.pose==="stand")?.image||c.artwork.images[0].image)} style={{width:56,height:56,objectFit:"contain",borderRadius:8}}/>:plan.animation.renderer==="layers-v1"?<span style={{width:56,height:56,display:"grid",placeItems:"center",border:"1px dashed #98a5b1",borderRadius:8,fontSize:12}}>صورة</span>:<div className="cartoon-avatar" style={{background:c.shirt}}><div style={{background:c.skin,borderTopColor:c.hairColor}}>{c.glasses?"◉–◉":"•  •"}</div></div>}<label className="admin-field">الاسم<input maxLength={30} value={c.name} onChange={e=>changeCharacter(c.id,{name:e.target.value})}/></label><button type="button" className="button button-outline" disabled={plan.animation.cast.length===1} onClick={()=>removeCast(c.id)}>حذف</button></header><AssetPicker kind="hero" label="اختر بطلًا دائمًا" disabled={locked} onUseNativeVoice={voiceId=>changeCharacter(c.id,{voice:{...c.voice,voiceId}})} onPick={a=>changeCharacter(c.id,{name:a.name.slice(0,30),artwork:libraryArtSnapshot({id:a.id,revision:a.revision,images:a.payload.images,rig:a.payload.rig,walkCycles:a.payload.walkCycles,outfits:renderableOutfits(a.payload.outfits)}),voice:{engine:"tiny-ar-msa",...(a.payload.voice||c.voice)}},defaultAssetEffect({...a,category:a.payload.category||a.category}))}/><section className="cartoon-placement" aria-label={"صوت "+c.name}>
+ </details><fieldset disabled={locked} className="cartoon-cast">{plan.animation.cast.map(c=><article className="cartoon-character" key={c.id}><header>{c.artwork?<img alt={"صورة "+c.name} src={assetUrl(c.artwork.images.find(i=>i.pose==="stand")?.image||c.artwork.images[0].image)} style={{width:56,height:56,objectFit:"contain",borderRadius:8}}/>:plan.animation.renderer==="layers-v1"?<span style={{width:56,height:56,display:"grid",placeItems:"center",border:"1px dashed #98a5b1",borderRadius:8,fontSize:12}}>صورة</span>:<div className="cartoon-avatar" style={{background:c.shirt}}><div style={{background:c.skin,borderTopColor:c.hairColor}}>{c.glasses?"◉–◉":"•  •"}</div></div>}<label className="admin-field">الاسم<input maxLength={30} value={c.name} onChange={e=>changeCharacter(c.id,{name:e.target.value})}/></label><button type="button" className="button button-outline" disabled={plan.animation.cast.length===1} onClick={()=>removeCast(c.id)}>حذف</button></header>{(layered.nativeModels||c.nativeModel)&&<div className="cartoon-actions" aria-label="شخصيات ثلاثية الأبعاد">
+   <button type="button" className="button button-outline" aria-pressed={c.nativeModel==="adam-v3"} disabled={!layered.nativeModels} onClick={()=>changeCharacter(c.id,{name:"آدم",artwork:undefined,nativeModel:"adam-v3",voice:{...c.voice,voiceId:"egyptian-male"}})}>اختار آدم 3D</button>
+   <button type="button" className="button button-outline" aria-pressed={c.nativeModel==="karim-v3"} disabled={!layered.nativeModels} onClick={()=>changeCharacter(c.id,{name:"كريم",artwork:undefined,nativeModel:"karim-v3",voice:{...c.voice,voiceId:"egyptian-male-2"}})}>اختار كريم 3D</button>
+  </div>}<AssetPicker kind="hero" label="اختر بطلًا دائمًا" disabled={locked} onUseNativeVoice={voiceId=>changeCharacter(c.id,{voice:{...c.voice,voiceId}})} onPick={a=>changeCharacter(c.id,{name:a.name.slice(0,30),nativeModel:undefined,artwork:libraryArtSnapshot({id:a.id,revision:a.revision,images:a.payload.images,rig:a.payload.rig,walkCycles:a.payload.walkCycles,outfits:renderableOutfits(a.payload.outfits)}),voice:{engine:"tiny-ar-msa",...(a.payload.voice||c.voice)}},defaultAssetEffect({...a,category:a.payload.category||a.category}))}/><section className="cartoon-placement" aria-label={"صوت "+c.name}>
  <strong>اختيار صوت البطل وسماعه</strong>
  <p>ده صوت مولّد من النص. مش محتاج تختار ملف من جهازك.</p>
 <VoiceIdentity roster={voiceRoster} onRefresh={()=>setVoiceCheck(n=>n+1)} voice={{voiceId:c.voice.voiceId,pitch:c.voice.pitch,speed:c.voice.speed,intonation:c.voice.intonation}} onChange={voiceId=>changeCharacter(c.id,{voice:{...c.voice,voiceId}})}/>

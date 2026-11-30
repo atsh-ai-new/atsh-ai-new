@@ -394,13 +394,18 @@ def camera_focus(size,actors,dialogue):
     return (SLOTS[p["position"]]+rw*((l+r)/(2*art.width)-.5)/w,
             .87-rh/h*(1-(t+.26*(b-t))/art.height)+.08)
 
-def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache=None,scope=None,voice_keys=None,auto_mouth=None,godot_motion=None,require_godot=False):
+def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache=None,scope=None,voice_keys=None,auto_mouth=None,godot_motion=None,require_godot=False,native_cutouts=None):
     if require_godot:
         if godot_motion is None:raise RuntimeError("Godot pilot worker is not configured")
         # An acceptance result must be a fresh native render, not an old shot cache hit.
         cache=None
     native_used=False
-    a=plan["animation"]; size=(resolution,round(resolution*16/9)) if plan["campaign"]["format"]=="9:16" else (round(resolution*16/9),resolution)
+    a=plan["animation"]
+    people={c["id"]:c for c in a["cast"]}
+    if any(c.get("nativeModel") for c in people.values()):
+        if native_cutouts is None:raise ValueError("Native cast runtime unavailable")
+        cache=None  # Native content must not accidentally use an old raster cache.
+    size=(resolution,round(resolution*16/9)) if plan["campaign"]["format"]=="9:16" else (round(resolution*16/9),resolution)
     if any(k%2 for k in size):raise ValueError("Invalid resolution")
     def cached_voice(line_id):
         if cancelled():raise RuntimeError("cancelled")
@@ -438,7 +443,23 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
         portrait=size[0]<size[1]
         text_rows=portrait_screen_rows(shot.get("screenTexts",[])) if portrait else []
         bg=background(size,shot); full=shot.get("artwork",{}).get("mode")=="full"
-        actors=[] if full else [(p,*art_for(next(c for c in a["cast"] if c["id"]==p["characterId"]),p)) for p in shot["placements"]]
+        actors=[];native_frames={}
+        for index,p in enumerate([] if full else shot["placements"]):
+            who=people[p["characterId"]];model=who.get("nativeModel")
+            if not model:
+                actors.append((p,*art_for(who,p)));continue
+            from native_cutout import NATIVE_FPS
+            if p.get("outfitId") or p.get("walkDirection") or p.get("gesture")!="idle":raise ValueError("Unsupported 3D placement")
+            cid=p["characterId"]; action=p.get("action") or p.get("pose") or "stand"
+            samples={l["id"]:aperture(v) for l,_,_,v in lines if l["speakerId"]==cid}
+            mouth=[]
+            for i in range(scene["seconds"]*NATIVE_FPS):
+                t=i/NATIVE_FPS
+                amp=speech_at(lines,cid,t,a["mouthIntensity"],samples)
+                shape=mouth_shape_at(lines,cid,t,{},amp,frame_seconds=1/NATIVE_FPS)
+                mouth.append([amp,shape])
+            frames=native_cutouts.prepare(model,action,mouth,folder/f'native-{shot["sceneIndex"]}-{index}',cancelled)
+            native_frames[cid]=frames;actors.append((p,{"stand":frames[0]},{}))
         distance,angle=scene_camera(scene.get("camera"))
         medium=distance=="medium" and not full and len(actors)<=2
         legacy_medium=medium and angle=="front"
@@ -465,7 +486,7 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                 if speaker in performers:
                     performance_beats.setdefault(speaker,[]).extend(speech_beats(track,start,end))
             for beats in performance_beats.values():beats.sort()
-        grounded=resolve_grounded(size,scene,shot,actors,{c["id"]:c.get("name","") for c in a["cast"]})
+        grounded=resolve_grounded(size,scene,shot,[actor for actor in actors if actor[0]["characterId"] not in native_frames],{c["id"]:c.get("name","") for c in a["cast"]})
         contacts=contact_shadows(size,scene,shot,actors,grounded)
         joint_arms={}
         if godot_motion:
@@ -502,6 +523,16 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                 draw_contacts(c,contacts,t)
                 for p,pics,rig in actors:
                     cid=p["characterId"]
+                    if cid in native_frames:
+                        frames=native_frames[cid]
+                        body=frames[min(len(frames)-1,int(t*NATIVE_FPS))]
+                        rw,rh=actor_dimensions(size,body,len(actors),medium)
+                        x=SLOTS[p["position"]]*w
+                        if medium:x=.5*w+(x-.5*w)*.72
+                        if (p.get("action") or p.get("pose"))=="walk":
+                            x+=math.sin(t*1.2)*w*.045
+                        place(c,body,x,h*(.93 if medium else .87),rh,rw)
+                        continue
                     opening=speech_at(lines,cid,t,a["mouthIntensity"],voice_tracks if rig else None)
                     shape=mouth_shape_at(lines,cid,t,automatic_shapes,opening,frame_seconds=1/FPS) if rig else None
                     actor(c,p,pics,rig,opening,t,scene["seconds"],len(actors),medium,grounded.get(cid),
