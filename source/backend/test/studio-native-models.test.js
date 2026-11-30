@@ -16,3 +16,44 @@ test('ordinary 3D path accepts only known ids, supported placements and bounded 
  assert.equal(nativeRelease({STUDIO_NATIVE_MODELS_SHA256:'b'.repeat(64)}),'b'.repeat(64));
  assert.equal(nativeRelease({STUDIO_NATIVE_MODELS_SHA256:'/tmp'}),null);
 });
+
+import {registerLayeredRoutes} from '../src/layered-worker.js';
+
+test('only a valid ordinary job heartbeat extends native availability during rendering',async()=>{
+ const routes=new Map(), digest='a'.repeat(64), workerToken='b'.repeat(64), jobToken='c'.repeat(64);
+ let now=200_000, jobKind='ordinary';
+ const keys=["CHARACTER_SERVICE_URL","CHARACTER_SERVICE_TOKEN",'STUDIO_NATIVE_MODELS_SHA256','LAYERED_WORKER_TOKEN'];
+ const oldEnv=Object.fromEntries(keys.map(k=>[k,process.env[k]])), oldNow=Date.now;
+ process.env.CHARACTER_SERVICE_URL="http://fixture.invalid";process.env.CHARACTER_SERVICE_TOKEN="fixture";process.env.STUDIO_NATIVE_MODELS_SHA256=digest;process.env.LAYERED_WORKER_TOKEN=workerToken;Date.now=()=>now;
+ const app={get:(path,...handlers)=>routes.set(path,handlers),post:(path,...handlers)=>routes.set(path,handlers)};
+ const pool={query:async(sql,args)=>{
+  if(!sql.startsWith('UPDATE content_studio_drafts SET updated_at=now()'))return {rowCount:0,rows:[]};
+  const expected=(await import('node:crypto')).createHash('sha256').update(jobToken).digest('hex');
+  if(args[1]!==expected)return {rowCount:0,rows:[]};
+  return {rowCount:1,rows:[{godot_pilot:jobKind==='godot',cinema_manifest:jobKind==='cinema'?'x':null}]};
+ }};
+ const call=async(path,body)=>{
+  const r={code:200,body:null,set(){return this;},status(code){this.code=code;return this;},json(data){this.body=data;return this;},end(){return this;}};
+  const req={admin:{role:'designer'},body,get:()=>`Bearer ${workerToken}`};
+  let h=-1;const started=[];const next=()=>{const f=routes.get(path)[++h];if(f){const result=f(req,r,next);started.push(result);return result;}};
+  next();await Promise.all(started);return r;
+ };
+ const api='/api/integrations/layered-worker', status=()=>call('/api/admin/content-studio/layered/status').then(r=>r.body.nativeModels);
+ const beat=(fields={})=>call(api+'/heartbeat',{id:'01010101-0101-0101-0101-010101010101',jobToken,stage:'layered_rendering',nativeModels:digest,...fields});
+ try {
+  registerLayeredRoutes(app,{pool,auth:[],route:x=>x,rateLimit:()=>((req,res,next)=>next()),auditChange:()=>{}});
+  assert.equal(await status(),false);
+  assert.equal((await beat()).code,204);now+=75_000;
+  assert.equal((await beat()).code,204);now+=22_000;
+  assert.equal(await status(),true);
+  now+=68_001;
+  assert.equal((await beat({jobToken:'0'.repeat(64)})).code,409);
+  assert.equal((await beat({nativeModels:'e'.repeat(64)})).code,204);
+  jobKind='cinema';assert.equal((await beat()).code,204);
+  jobKind='godot';assert.equal((await beat()).code,204);
+  assert.equal(await status(),false);
+ } finally{
+  Date.now=oldNow;
+  for(const k of keys)if(oldEnv[k]===undefined)delete process.env[k];else process.env[k]=oldEnv[k];
+ }
+});

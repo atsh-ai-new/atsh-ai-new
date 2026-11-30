@@ -28,6 +28,7 @@ def process(api,job,cache=None,cinema=None,godot_motion=None,godot_pilot=False,n
     id,token=job["id"],job["jobToken"]
     if not UUID.fullmatch(id) or not KEY.fullmatch(token):raise ValueError("Invalid job")
     status={"stage":"layered_running",**({} if cinema else {"mouthCues":True,"shotCache":not godot_pilot})};stop=threading.Event();cancel=threading.Event()
+    if native_cutouts is not None and not cinema and not godot_pilot:status["nativeModels"]=native_cutouts.digest
     common={"id":id,"jobToken":token};prefix="/api/integrations/layered-worker/"
     def heartbeat():
         last=time.monotonic()

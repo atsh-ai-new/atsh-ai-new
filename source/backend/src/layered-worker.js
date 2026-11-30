@@ -167,6 +167,8 @@ export function registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange
    if(row.godot_pilot===true){
     if(req.body?.mouthCues===true&&row.title===studioGodotPilotTitle()){godotSeenAt=Date.now();lastGodotTitle=row.title;}
    }else if(!row.cinema_manifest){
+    const reported=req.body?.nativeModels;
+    if(typeof reported==="string"&&reported===nativeRelease()){lastNativeRelease=reported;lastNativeSeen=Date.now();}
     if(req.body?.mouthCues===true)lastMouthCuesSeen=Date.now();
     if(req.body?.shotCache===true)lastCacheSeen=Date.now();
    }
