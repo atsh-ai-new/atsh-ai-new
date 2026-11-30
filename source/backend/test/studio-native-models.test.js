@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {validateNativeModels,nativeRelease} from '../src/studio-native-models.js';
+import {validateNativeModels,nativeRelease,womenRelease} from '../src/studio-native-models.js';
 const sample=()=>({scenes:[{seconds:3}],animation:{renderer:'layers-v1',cast:[{id:'one',nativeModel:'adam-v3'}],shots:[{sceneIndex:0,placements:[{characterId:'one',action:'walk',gesture:'idle'}]}]}});
 test('ordinary 3D path accepts only known ids, supported placements and bounded runtime',()=>{
  const p=sample();assert.doesNotThrow(()=>validateNativeModels(p)); 
@@ -56,4 +56,17 @@ test('only a valid ordinary job heartbeat extends native availability during ren
   Date.now=oldNow;
   for(const k of keys)if(oldEnv[k]===undefined)delete process.env[k];else process.env[k]=oldEnv[k];
  }
+});
+
+test('women can stand only and require the separately approved four-member digest',()=>{
+ for(const identity of ['hanaa-v1','sherin-v1']){
+  const p=sample();p.animation.cast[0].nativeModel=identity;
+  assert.throws(()=>validateNativeModels(p),/الوقوف فقط/);
+  p.animation.shots[0].placements[0].action='stand';
+  assert.doesNotThrow(()=>validateNativeModels(p));
+ }
+ const digest='f'.repeat(64);
+ assert.equal(womenRelease({STUDIO_NATIVE_MODELS_SHA256:digest}),false);
+ assert.equal(womenRelease({STUDIO_NATIVE_MODELS_SHA256:digest,STUDIO_NATIVE_MODELS_WOMEN_SHA256:'a'.repeat(64)}),false);
+ assert.equal(womenRelease({STUDIO_NATIVE_MODELS_SHA256:digest,STUDIO_NATIVE_MODELS_WOMEN_SHA256:digest}),true);
 });

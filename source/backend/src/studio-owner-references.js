@@ -9,6 +9,11 @@ const originalFor=(character,angle)=>character.views.find(view=>view.angle===ang
 const mime=req=>(req.get("content-type")||"").split(";")[0].trim().toLowerCase();
 const safeName=/^[\p{L}\p{M}\p{N}]+(?:[ ._'’-][\p{L}\p{M}\p{N}]+)*$/u;
 const bad=(res,status,error)=>res.status(status).json({error});
+export const storageKeyFor=character=>{
+ const releases={rain:"atsh-rocketbox-hanaa-refined-v1",female:"atsh-rocketbox-sherin-refined-v1"};
+ const version=releases[character.id];
+ return version&&character.assetKey===version?character.id+"-"+version:character.id;
+};
 export const sourceRoute=(base,id,slot,angle)=>base+"/character/"+id+"/references/"+slot+"/"+angle;
 
 async function normalizeImage(bytes,kind){
@@ -35,7 +40,7 @@ export function registerStudioOwnerReferences(app,{pool,base,baseline,auth,route
  app.get(refs,...auth,wrap(async(_req,res,a)=>{
   const {rows}=await pool.query(`SELECT o.slot,o.label,COALESCE(jsonb_object_agg(i.angle,i.revision) FILTER(WHERE i.angle IS NOT NULL),'{}'::jsonb) images
    FROM studio_owner_reference_outfits o LEFT JOIN studio_owner_reference_images i USING(character_id,slot)
-   WHERE o.character_id=$1 GROUP BY o.slot,o.label ORDER BY o.slot`,[a.id]);
+   WHERE o.character_id=$1 GROUP BY o.slot,o.label ORDER BY o.slot`,[storageKeyFor(a)]);
   const outfits=[{slot:0,label:"الصور الأساسية",images:{}},...rows.filter(r=>r.slot!==0)];
   outfits[0].images=rows.find(r=>r.slot===0)?.images??{};
   res.json({outfits:outfits.map(o=>({slot:o.slot,label:o.label,angles:referenceAngles.map(angle=>{
@@ -51,14 +56,14 @@ export function registerStudioOwnerReferences(app,{pool,base,baseline,auth,route
   const client=await pool.connect();
   try{
    await client.query("BEGIN");
-   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["studio-owner-reference-outfits:"+a.id]);
-   const {rows}=await client.query("SELECT slot,label FROM studio_owner_reference_outfits WHERE character_id=$1",[a.id]);
+   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["studio-owner-reference-outfits:"+storageKeyFor(a)]);
+   const {rows}=await client.query("SELECT slot,label FROM studio_owner_reference_outfits WHERE character_id=$1",[storageKeyFor(a)]);
    if(rows.some(r=>r.slot!==0&&r.label.toLowerCase()===label.toLowerCase())){
     await client.query("ROLLBACK");return bad(res,409,"في طقم لبس بنفس الاسم.");
    }
    const slot=[1,2,3,4].find(s=>!rows.some(r=>r.slot===s));
    if(slot===undefined){await client.query("ROLLBACK");return bad(res,409,"الحد الحالي ٤ أطقم إضافية لكل شخصية.");}
-   await client.query("INSERT INTO studio_owner_reference_outfits(character_id,slot,label) VALUES ($1,$2,$3)",[a.id,slot,label]);
+   await client.query("INSERT INTO studio_owner_reference_outfits(character_id,slot,label) VALUES ($1,$2,$3)",[storageKeyFor(a),slot,label]);
    await client.query("COMMIT");
    res.status(201).json({slot,label});
   }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
@@ -66,7 +71,7 @@ export function registerStudioOwnerReferences(app,{pool,base,baseline,auth,route
  const anglePath=refs+"/:slot/:angle";
  app.get(anglePath,...auth,wrap(async(_req,res,a,slot,angle)=>{
   if(slot===null||angle===undefined)return res.sendStatus(404);
-  const {rows}=await pool.query("SELECT data FROM studio_owner_reference_images WHERE character_id=$1 AND slot=$2 AND angle=$3",[a.id,slot,angle]);
+  const {rows}=await pool.query("SELECT data FROM studio_owner_reference_images WHERE character_id=$1 AND slot=$2 AND angle=$3",[storageKeyFor(a),slot,angle]);
   if(!rows[0])return res.sendStatus(404);
   res.type("image/webp").send(rows[0].data);
  }));
@@ -76,16 +81,16 @@ export function registerStudioOwnerReferences(app,{pool,base,baseline,auth,route
   const data=await normalizeImage(req.body,kind);
   if(!data)return bad(res,415,"اختار صورة PNG أو JPG أو WebP سليمة، بحد ٥ ميجابايت و٤٠٩٦ بكسل للضلع و١٢ ميجابكسل.");
   const rev=randomUUID();
-  if(slot===0)await pool.query("INSERT INTO studio_owner_reference_outfits(character_id,slot,label) VALUES ($1,0,'base') ON CONFLICT DO NOTHING",[a.id]);
+  if(slot===0)await pool.query("INSERT INTO studio_owner_reference_outfits(character_id,slot,label) VALUES ($1,0,'base') ON CONFLICT DO NOTHING",[storageKeyFor(a)]);
   const result=await pool.query(`INSERT INTO studio_owner_reference_images (character_id,slot,angle,data,revision)
    SELECT character_id,slot,$3,$4,$5 FROM studio_owner_reference_outfits WHERE character_id=$1 AND slot=$2
-   ON CONFLICT (character_id,slot,angle) DO UPDATE SET data=excluded.data,revision=excluded.revision`,[a.id,slot,angle,data,rev]);
+   ON CONFLICT (character_id,slot,angle) DO UPDATE SET data=excluded.data,revision=excluded.revision`,[storageKeyFor(a),slot,angle,data,rev]);
   if(!result.rowCount)return res.sendStatus(404);
   res.json({ok:true});
  }));
  app.delete(anglePath,...auth,wrap(async(_req,res,a,slot,angle)=>{
   if(slot===null||angle===undefined)return res.sendStatus(404);
-  await pool.query("DELETE FROM studio_owner_reference_images WHERE character_id=$1 AND slot=$2 AND angle=$3",[a.id,slot,angle]);
+  await pool.query("DELETE FROM studio_owner_reference_images WHERE character_id=$1 AND slot=$2 AND angle=$3",[storageKeyFor(a),slot,angle]);
   res.json({ok:true});
  }));
 }

@@ -39,3 +39,12 @@ test("the owner sees a distinct installed-catalog Cairene ID per stable native c
   await rm(root,{recursive:true,force:true});
  }
 });
+
+import {storageKeyFor} from "../src/studio-owner-references.js";
+test("explicit new woman model revisions have independent reference photo and alias namespaces",()=>{
+ assert.equal(storageKeyFor({id:"rain",assetKey:"old-model"}),"rain");
+ assert.equal(storageKeyFor({id:"female",assetKey:"old-model"}),"female");
+ assert.equal(storageKeyFor({id:"rain",assetKey:"atsh-rocketbox-hanaa-refined-v1"}),"rain-atsh-rocketbox-hanaa-refined-v1");
+ assert.equal(storageKeyFor({id:"female",assetKey:"atsh-rocketbox-sherin-refined-v1"}),"female-atsh-rocketbox-sherin-refined-v1");
+ assert.equal(storageKeyFor({id:"snow",assetKey:"atsh-rocketbox-hanaa-refined-v1"}),"snow");
+});
