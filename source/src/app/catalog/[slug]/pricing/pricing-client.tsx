@@ -9,6 +9,7 @@ import {englishExpansionOptions} from "@/lib/site-copy-en";
 import DomainLookup from "@/components/domain-lookup";
 import type {CategorizedAddon} from "@/lib/addon-categories";
 import {loadGuestWorkspace,loadAccountWorkspace,loadPricingDraft,savePricingDraft,type PricingDraft} from "@/lib/customer-workspace";
+import {useCurrentOwnership} from "@/components/system-promotion-price";
 import OwnershipSelector,{ownershipName,ownershipPeriod,isRental,type OwnershipMode,type OwnershipPrices} from "@/components/ownership-selector";
 
 type Addon=CategorizedAddon & {list_price?:number|string;discount_percent?:number|string;required?:boolean;code:string;name:string;description?:string;price:number;pricingType:"fixed"|"monthly"|"yearly"|"per_page"};
@@ -63,7 +64,8 @@ export default function CatalogPricingClient({slug}:{slug:string}){
  const en=locale==="en",t=(ar:string,english:string)=>en?english:ar;
  const addons=sharedAddons.filter(a=>!catalog?.includedAddonCodes?.includes(a.code));
  const pageAddon=addons.find(a=>a.code==="extra_page");
- const base=catalog?.ownershipPrices?.[mode]?.price??null;
+ const currentPrices=useCurrentOwnership(catalog?.ownershipPrices);
+ const base=currentPrices?.[mode]?.price??null;
  const chosen=[...new Set([...selected.filter(code=>addons.some(a=>a.code===code)),...addons.filter(a=>a.required&&a.code!=="extra_page").map(a=>a.code)])];
  const baseFixed=isRental(mode)?0:base??0;const baseYearly=mode==="rent"?base??0:0;
  const amountFor=(a:Addon)=>Number(a.price)*(a.pricingType==="per_page"?writingPages:1);
@@ -72,9 +74,23 @@ export default function CatalogPricingClient({slug}:{slug:string}){
  const yearly=baseYearly+addons.filter(a=>chosen.includes(a.code)&&a.pricingType==="yearly").reduce((n,a)=>n+Number(a.price),0);
  const money=(n:number)=>n.toLocaleString(en?"en-EG":"ar-EG",{maximumFractionDigits:2})+" "+t("ج.م","EGP");
  const save=async()=>{if(!catalog||base===null||!editReady||sharedStatus!=="ready"||isCommerce&&!commerceTheme)return;setSaveError("");try{
+ if(!isCommerce){
+  const response=await fetch(`/api/site-content/catalog?metadata=1&system=${encodeURIComponent(slug)}`,{cache:"no-store"});
+  if(!response.ok)throw Error(t("تعذر تأكيد السعر الحالي، حاول مجددًا.","Could not verify the current price. Please try again."));
+  const data=await response.json();
+  const fresh=(data?.page?.content?.items??[]).find((item:Catalog)=>item.slug===slug&&item.published!==false&&!item.archived);
+  if(!fresh){setStatus("missing");return;}
+  setCatalog(fresh);
+  const freshVat=Number(data.vatRate??14);
+  setVat(freshVat);
+  if(fresh.ownershipPrices?.[mode]?.price!==base||freshVat!==vat){
+   setSaveError(t("اتحدّث السعر أو العرض. راجع الإجمالي الجديد واضغط متابعة تاني.","The price or offer changed. Review the new total and continue again."));
+   return;
+  }
+ }
  const items=[{name:catalog.name+" — "+ownershipName(mode),amount:base,period:ownershipPeriod(mode)},...addons.filter(a=>a.code!=="extra_page"&&chosen.includes(a.code)).map(a=>({name:a.name,amount:amountFor(a),period:a.pricingType==="per_page"?"fixed" as const:a.pricingType})),...(pages>0&&pageAddon?[{name:"صفحات إضافية × "+pages,amount:pages*Number(pageAddon.price),period:"fixed" as const}]:[])];
  const subtotal=Math.round((baseFixed+fixed+monthly+yearly)*100)/100,tax=Math.round(subtotal*vat)/100;
- await savePricingDraft(edit,{domainName,sectorSlug:slug,sectorName:catalog.name,ownershipMode:mode,sectorAddonCodes:[...chosen,...(pages>0&&pageAddon?["extra_page"]:[])],sectorAddonQuantities:Object.fromEntries([...addons.filter(a=>a.code!=="extra_page"&&a.pricingType==="per_page"&&chosen.includes(a.code)).map(a=>[a.code,writingPages] as const),...(pages>0&&pageAddon?[["extra_page",pages] as const]:[])]),source:"catalog",projectMode:"ready",...(isCommerce?{solutionType:"store" as const,commerceTheme}:{}),businessDescription:details,draftInvoice:{title:catalog.name,items,subtotal,vat:tax,total:Math.round((subtotal+tax)*100)/100,fixed:baseFixed+fixed,monthly,yearly,currency:"EGP",savedAt:new Date().toISOString()}},locale);
+ await savePricingDraft(edit,{domainName,sectorSlug:slug,sectorName:catalog.name,ownershipMode:mode,sectorAddonCodes:[...chosen,...(pages>0&&pageAddon?["extra_page"]:[])],sectorAddonQuantities:Object.fromEntries([...addons.filter(a=>a.code!=="extra_page"&&a.pricingType==="per_page"&&chosen.includes(a.code)).map(a=>[a.code,writingPages] as const),...(pages>0&&pageAddon?[["extra_page",pages] as const]:[])]),source:"catalog",projectMode:"ready",...(isCommerce?{solutionType:"store" as const,commerceTheme}:{}),businessDescription:details,draftInvoice:{title:catalog.name,items,subtotal,vat:tax,total:Math.round((subtotal+tax)*100)/100,fixed:baseFixed+fixed,monthly,yearly,currency:"EGP",savedAt:new Date().toISOString(),...(currentPrices?.[mode]?.promotion?{promotionEndsAt:currentPrices[mode].promotion.endsAt}:{})}},locale);
  }catch(e){setSaveError(e instanceof Error?e.message:"تعذر حفظ الاختيارات")}};
  const cardStyle={border:"1px solid #d8e1eb",borderRadius:12,padding:"12px 14px",background:"#fff"} as const;
  return <main lang={locale} dir={en?"ltr":"rtl"} style={{maxWidth:780,margin:"0 auto",padding:"18px 14px 70px",color:"#203958"}}>
@@ -84,7 +100,7 @@ export default function CatalogPricingClient({slug}:{slug:string}){
    {isCommerce&&<section style={cardStyle}><h2>{t("تصميم المتجر","Store design")}</h2>{commerceTheme?<p>{themes.find(x=>x.id===commerceTheme)?.name} · <Link href={(en?"/en":"")+"/stores/"+commerceTheme}>{t("معاينة التصميم","Preview design")}</Link></p>:<p role="alert">{t("اختر تصميم المتجر أولاً.","Select your store design first.")} <Link href={(en?"/en":"")+"/stores"}>{t("مكتبة المتاجر","Store library")}</Link></p>}</section>}
    <section style={cardStyle}><strong>{t("إجمالي النظام حسب طريقة التشغيل","System total for selected delivery type")}</strong><p style={{fontSize:24,fontWeight:800,margin:"7px 0"}}>{base===null?t("يحتاج عرض سعر","Price on request"):money(base)}</p></section>
    <section style={cardStyle}><h2 style={{fontSize:18,margin:"0 0 10px"}}>{t("البحث عن الدومين","Search for a domain")}</h2><DomainLookup locale={locale} source="catalog" value={domainName} onDomainChange={setDomainName}/>{domainName&&<p><small>{t("الدومين المختار","Selected domain")}: <b dir="ltr">{domainName}</b></small></p>}</section>
-   <section style={cardStyle}><OwnershipSelector prices={catalog?.ownershipPrices} mode={mode} onChange={setMode} locale={locale}/></section>
+   <section style={cardStyle}><OwnershipSelector prices={currentPrices} mode={mode} onChange={setMode} locale={locale}/></section>
    {!!catalog?.features?.length&&<section style={cardStyle}><h2 style={{fontSize:19}}>{t("المشمول في سعر النظام","Included in the system price")}</h2><ul>{(en?englishTemplateFeatures(slug,catalog.features):catalog.features).map(x=><li key={x}>{x}</li>)}</ul>{catalog.note&&!en&&<p>{catalog.note}</p>}</section>}
    <section className="catalog-addon-section"><h2 style={{fontSize:19,margin:"4px 0 12px"}}>{t("الإضافات والتكاملات","Add-ons and integrations")}</h2>
     {sharedStatus==="loading"&&<p role="status">{t("جارٍ تحميل الإضافات…","Loading add-ons…")}</p>}

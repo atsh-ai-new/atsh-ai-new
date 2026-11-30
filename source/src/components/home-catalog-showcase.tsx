@@ -2,6 +2,7 @@
 import {useEffect,useMemo,useState} from "react";
 import Link from "next/link";
 import {normalizeCatalogSectors,resolvePlacement,type CatalogSector} from "@/lib/catalog-sectors";
+import {SystemPromotionPrice,useCurrentOwnership} from "@/components/system-promotion-price";
 import SystemThumbnail from "@/components/system-thumbnail";
 import {englishCatalogSectors,englishSectorLabel,englishSubcategoryLabel,englishTemplateLabel,englishTemplateFeatures} from "@/lib/sector-en";
 import {type SectorTemplate} from "@/lib/sector-catalog";
@@ -21,6 +22,12 @@ type Props={
 const safeImage=(url?:string)=>Boolean(url&&(/^(\/api\/site-media\/[0-9a-f-]{36})/i.test(url)||/^https:\/\//i.test(url)));
 const money=(amount:number,locale:"ar"|"en"="ar")=>locale==="en"?`${amount.toLocaleString("en-EG",{maximumFractionDigits:2})} EGP`:`${amount.toLocaleString("ar-EG",{maximumFractionDigits:2})} ج.م`;
 
+function SystemAmount({item,locale}:{item:HomeCatalogItem;locale:"ar"|"en"}){
+ const copy=useCurrentOwnership(item.ownershipPrices)?.copy;
+ const price=copy?.price??(typeof item.basePrice==="number"&&Number.isFinite(item.basePrice)&&item.basePrice>=0?item.basePrice:null);
+ const en=locale==="en",label=en?"Licensed copy total:":"إجمالي النسخة التشغيلية:";
+ return <small style={{fontWeight:800,color:"#203958"}}>{copy?<SystemPromotionPrice price={copy} locale={locale} label={label}/>:price===null?(en?"Custom quote required":"التكلفة وفق عرض سعر مخصص"):label+" "+money(price,locale)}</small>;
+}
 export default function HomeCatalogShowcase({selectedSlug,selectedAddons,onSelect,onToggleAddon,locale="ar"}:Props){const en=locale==="en";const t=(ar:string,english:string)=>en?english:ar;const base=en?"/en":"";
  const [items,setItems]=useState<HomeCatalogItem[]>([]);
  const [sectors,setSectors]=useState<CatalogSector[]>([]);
@@ -87,14 +94,13 @@ export default function HomeCatalogShowcase({selectedSlug,selectedAddons,onSelec
    <div className="hc-cards">{displayed.map(item=>{
     const place=resolvePlacement(item,sectors);
     const addons=Array.isArray(item.pricedAddons)?item.pricedAddons:[];
-    const price=item.ownershipPrices?.copy.price??(typeof item.basePrice==="number"&&Number.isFinite(item.basePrice)&&item.basePrice>=0?item.basePrice:null);
     return <article className="hc-card" key={item.slug} aria-label={item.name}>
      <SystemThumbnail slug={item.slug} name={item.name} assetId={item.previewAssetId} imageUrl={item.imageUrl} height={135}/>
      <small style={{color:"#3d6897",fontWeight:700}}>{place.sector?.name} / {place.subcategory?.name||t("عام","General")}</small>
      <h4 style={{margin:0,color:"#203958",fontSize:20}}>{item.icon} {en?englishTemplateLabel(item.slug,item.name):item.name}</h4>
      <p style={{margin:0,color:"#66788b",lineHeight:1.7,flex:1}}>{en?englishTemplateLabel(item.slug,item.description,"description"):item.description}</p>
      <p style={{margin:0,fontSize:14,fontWeight:600,color:"#66788b"}}>{(en?englishTemplateFeatures(item.slug,item.features||[]):item.features||[]).slice(0,3).join(" · ")}</p>
-     <small style={{fontWeight:800,color:"#203958"}}>{price===null?t("التكلفة وفق عرض سعر مخصص","Custom quote required"):t(`إجمالي النسخة التشغيلية: ${amount(price)}`,`Licensed copy total: ${amount(price)}`)}</small>
+     <SystemAmount item={item} locale={locale}/>
      <div className="hc-actions"><Link href={`${base}/catalog/${encodeURIComponent(item.slug)}`}>{t("جرّب النموذج ↗","Try this demo ↗")}</Link><button type="button" onClick={()=>choose(item)}>{t("اختيار وإضافة تفاصيل ←","Choose & customize →")}</button></div>
     </article>;
    })}</div>

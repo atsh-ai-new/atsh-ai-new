@@ -1,5 +1,6 @@
 "use client";
 import OwnershipAdmin from "@/components/ownership-admin";
+import SystemPromotions from "./system-promotions";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ChangeEvent } from "react";
 import { isolatedDemoHtml, MAX_DEMO_HTML_BYTES, MAX_DEMO_PAGE_BYTES } from "@/lib/sector-catalog";
 import { createPagePreviewUrl } from "@/lib/page-preview";
@@ -16,6 +17,7 @@ export default function CatalogManager({initialCommerceOffer=false}:{initialComm
   const [items,setItems]=useState<CatalogItem[]>([]);
   const [sectors,setSectors]=useState<CatalogSector[]>(normalizeCatalogSectors(undefined));
   const [search,setSearch]=useState("");
+  const [promotionTarget,setPromotionTarget]=useState("*");
   const [sectorFilter,setSectorFilter]=useState("");
   const [subcategoryFilter,setSubcategoryFilter]=useState("");
   const [statusFilter,setStatusFilter]=useState<"all"|"published"|"draft"|"archived">("all");
@@ -290,6 +292,7 @@ export default function CatalogManager({initialCommerceOffer=false}:{initialComm
           <a className="inline-add" href="/catalog" target="_blank" rel="noreferrer">عرض المعرض ↗</a>
           <button type="button" className="button button-outline" onClick={showLivePreview}>معاينة تفاعلية قبل الحفظ</button>
         </div>
+        <SystemPromotions items={items} selected={promotionTarget} onSelect={setPromotionTarget}/>
         <label className="check-row"><input type="checkbox" checked={pageWasPublished} onChange={e=>setPageWasPublished(e.target.checked)}/> نشر صفحة المعرض بالكامل</label>
         <button type="button" className="inline-add" disabled={busy} onClick={()=>void saveAll(items,pageWasPublished?"تم نشر المعرض":"تم حفظ المعرض كمسودة")}>حفظ حالة نشر المعرض</button>
         {!pageWasPublished&&<p className="api-notice">المعرض مخفي من الواجهة العامة حتى تنشر الصفحة بالكامل، حتى لو كانت بطاقات النماذج منشورة.</p>}
@@ -309,6 +312,7 @@ export default function CatalogManager({initialCommerceOffer=false}:{initialComm
               <div className="catalog-system-info"><span className="catalog-system-icon" aria-hidden="true">{item.icon||"📁"}</span><div><strong>{item.name}</strong><small>{[sector?.name,subcategory?.name].filter(Boolean).join(" / ")||item.category||"غير مصنف"}</small></div><span className={"catalog-system-status "+status}>{status==="archived"?"مؤرشف":status==="published"?"منشور":"مسودة"}</span></div>
               <div className="catalog-system-actions">
                 <button type="button" className="inline-add" disabled={busy||uploading} onClick={()=>edit(item)}>تعديل</button>
+                {!item.archived&&<button type="button" className="inline-add" onClick={()=>{setPromotionTarget(item.slug);document.getElementById("system-promotions")?.focus();}}>خصم النظام</button>}
                 <button type="button" className="inline-add" disabled={busy||uploading} onClick={()=>editCover(item)}>تغيير الغلاف</button>
                 <button type="button" className="inline-add" disabled={busy||uploading} onClick={()=>moveDraft?.slug===item.slug?setMoveDraft(null):openMove(item)} aria-expanded={moveDraft?.slug===item.slug}>نقل إلى قسم آخر</button>
                 {item.published&&!item.archived&&<a className="inline-add" href={`/catalog/${encodeURIComponent(item.slug)}`} target="_blank" rel="noopener noreferrer">معاينة العميل ↗</a>}
