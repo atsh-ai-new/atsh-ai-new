@@ -685,7 +685,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 
 /* Global contact and social controls */
 .atsh-fab-messenger{background:#0877ef}
-.atsh-fab-language{background:#fff;color:#203958;border:1px solid #cbd5e1;font-size:23px}
+.atsh-fab-language{background:#fff;color:#203958;border:1px solid #cbd5e1;font-size:12px;font-weight:800;line-height:1;white-space:nowrap}
 .atsh-floating-actions{bottom:18px}
 .atsh-global-language{position:fixed;right:18px;bottom:calc(18px + 5 * 65px);z-index:152}
 .atsh-social-header{position:fixed;top:16px;left:16px;z-index:140;display:flex;align-items:center;gap:7px;padding:4px;border-radius:20px;background:rgba(255,255,255,.9);box-shadow:0 2px 12px #2039581a}
