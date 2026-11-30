@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {assetSchema} from '../src/content-studio-assets.js';
 const root=new URL('../../',import.meta.url);
-const {starterArtwork}=await import("../../src/app/admin/studio-starter.ts");
+const {starterArtwork,cinematicSetChoices,cinematicSetForSnapshot}=await import("../../src/app/admin/studio-starter.ts");
 const catalog=starterArtwork();
 const images=files=>files.map(({pose,file})=>({pose,image:readFileSync(new URL('public/studio-library/'+file,root)).toString('base64')}));
 test('cinematic starter catalog contains all six Egyptian identities, animals, venues, vehicles and props',()=>{
@@ -32,4 +32,18 @@ test('prepared Nour walk and hand sources have 24 independent files and pass lib
  const own=catalog.find(a=>a.name==='نور | قوالب الوضعيات الثابتة');
  const result=assetSchema.safeParse({kind:'hero',name:'نور',category:'human',images:images(own.files),walkCycles,handCycles,voice:{pitch:0,speed:1,intonation:1}});
  assert.ok(result.success,JSON.stringify(result.error?.issues??[]));
+});
+
+test('five audited baked plates are retired from fresh picks and seed, but old files are retained',()=>{
+ const files=['atsh-studio-cairo-portrait.webp','brand-location-0.webp','visual-07-street-portrait.webp','visual-07-street-wide.webp','places-animated-1.webp'];
+ for(const file of files){
+  assert.ok(readFileSync(new URL('public/studio-library/'+file,root)).length,file);
+  assert.equal(catalog.some(x=>x.files.some(f=>f.file===file)),false,file);
+ }
+ assert.equal('studio' in cinematicSetChoices,false);
+ assert.equal('street' in cinematicSetChoices,false);
+ for(const id of ['f96d60ef-9ef7-5d27-981f-e0bd757d2883','ced141a6-498d-5a89-aa60-31885a483a9f'])assert.equal(cinematicSetForSnapshot(id),'studio');
+ for(const id of ['93b35494-3f35-56a2-b046-3620f6bc8c57','01bdaf68-8fc1-505b-9528-9974dda45b4f'])assert.equal(cinematicSetForSnapshot(id),'street');
+ assert.equal(cinematicSetForSnapshot('e137cedd-0f84-4369-b275-260d69148fd8'),'workshop');
+ assert.ok(catalog.some(x=>x.files.some(f=>f.file==='cin-pickup-wide-v1.webp')));
 });

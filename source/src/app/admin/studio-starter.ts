@@ -44,13 +44,16 @@ export const cinematicSets={
 } as const;
 export type CinematicSet=keyof typeof cinematicSets;
 export const setKeys=Object.keys(cinematicSets) as CinematicSet[];
-export const cinematicSetChoices=Object.fromEntries(setKeys.map(key=>[key,cinematicSets[key].name])) as Record<CinematicSet,string>;
+// The legacy pairs remain resolvable only for existing snapshots' aspect switches.
+export type SelectableCinematicSet=Exclude<CinematicSet,"studio"|"street">;
+const activeSetKeys=setKeys.filter((key):key is SelectableCinematicSet=>key!=="studio"&&key!=="street");
+export const cinematicSetChoices=Object.fromEntries(activeSetKeys.map(key=>[key,cinematicSets[key].name])) as Record<SelectableCinematicSet,string>;
 export function cinematicSetForSnapshot(id:string|undefined):CinematicSet|undefined {
  return setKeys.find(key=>Object.values(cinematicSets[key].frames).some(frame=>frame.id===id));
 }
-// The existing office-wide library row below keeps its original name so imports remain idempotent.
-const cinematicBackgrounds:Starter[]=setKeys.filter(key=>key!=="workshop").flatMap(key=>
- (["9:16","16:9"] as const).filter(format=>key!=="studio"||format==="9:16").map(format=>({kind:"background",category:"background",locationType:cinematicSets[key].type,
+// No retired asset files in fresh imports or seed previews.
+const cinematicBackgrounds:Starter[]=activeSetKeys.filter(key=>key!=="workshop").flatMap(key=>
+ (["9:16","16:9"] as const).map(format=>({kind:"background",category:"background",locationType:cinematicSets[key].type,
  name:cinematicSets[key].name+(format==="9:16"?" (رأسي)":" (أفقي)"),
  files:[{pose:"stand",file:cinematicSets[key].frames[format].file}]}))
 );
@@ -67,18 +70,6 @@ const catalog:Starter[]= [
 
   {kind:"hero",category:"human",name:"نور | قوالب الوضعيات الثابتة",
    files:(["stand","sit","explain","point","wave"] as const).map(pose=>({pose,file:"visual-07-nour-"+pose+".webp"}))},
-  {
-    "kind": "background",
-    "category": "background",
-    "locationType": "office",
-    "name": "استوديو ATSH AI — إطلالة القاهرة",
-    "files": [
-      {
-        "pose": "stand",
-        "file": "brand-location-0.webp"
-      }
-    ]
-  },
   {
     "kind": "background",
     "category": "background",
@@ -136,18 +127,6 @@ const catalog:Starter[]= [
       {
         "pose": "stand",
         "file": "places-animated-0.webp"
-      }
-    ]
-  },
-  {
-    "kind": "background",
-    "category": "background",
-    "locationType": "street",
-    "name": "شارع القاهرة السينمائي",
-    "files": [
-      {
-        "pose": "stand",
-        "file": "places-animated-1.webp"
       }
     ]
   },
