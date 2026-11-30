@@ -10,4 +10,5 @@ CREATE TABLE IF NOT EXISTS facebook_publications (
  created_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE(kind,item_key,digest)
 );
+ALTER TABLE facebook_publications ADD COLUMN IF NOT EXISTS photo_id text CHECK(photo_id ~ '^[1-9][0-9]{4,31}$');
 COMMIT;

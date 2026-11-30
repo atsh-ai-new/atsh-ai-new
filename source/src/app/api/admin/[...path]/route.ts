@@ -96,7 +96,7 @@ async function proxy(request: Request, context: RouteContext) {
     const isAnalysisRequest = path[0] === "content-studio" && path[1] === "analyze";
     // Local Cairene synthesis can take over two minutes on the production CPU.
     const isVoicePreview = method === "POST" && path.length === 2 && path[0] === "content-studio" && path[1] === "voice-preview";
-    const upstream = await fetch(target, { method, headers, body, ...(isPrivateUpload ? {duplex:"half" as const} : {}), cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(stockroomFile ? 180000 : isProductionRequest ? 250000 : isVoicePreview ? 170000 : isAnalysisRequest ? 125000 : isJourneyMessageDispatch ? 18000 : isFacebookPublication ? 30000 : isPrivateUpload ? 600000 : path[0] === "video-upload" ? 120000 : isDemoContent || (path[0] === "pages" && path.length === 1) ? 120000 : 12000) });
+    const upstream = await fetch(target, { method, headers, body, ...(isPrivateUpload ? {duplex:"half" as const} : {}), cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(stockroomFile ? 180000 : isProductionRequest ? 250000 : isVoicePreview ? 170000 : isAnalysisRequest ? 125000 : isJourneyMessageDispatch ? 18000 : isFacebookPublication ? 38000 : isPrivateUpload ? 600000 : path[0] === "video-upload" ? 120000 : isDemoContent || (path[0] === "pages" && path.length === 1) ? 120000 : 12000) });
     const responseHeaders = new Headers();
     const contentType = upstream.headers.get("content-type");
     if (contentType) responseHeaders.set("content-type", contentType);
@@ -104,7 +104,7 @@ async function proxy(request: Request, context: RouteContext) {
     const cacheControl = upstream.headers.get("cache-control");
     responseHeaders.set("cache-control", cacheControl ?? "private, no-store");
     for (const cookie of upstream.headers.getSetCookie()) responseHeaders.append("set-cookie", cookie);
-    // Only this opt-in owner route can stream private assets; never buffer its Blend files.
+    // Only this authenticated Studio route can stream private assets; never buffer its Blend files.
     if(stockroom){
       for (const name of ["content-security-policy","referrer-policy","accept-ranges","content-range","content-length"]) {
         const value=upstream.headers.get(name);if(value)responseHeaders.set(name,value);

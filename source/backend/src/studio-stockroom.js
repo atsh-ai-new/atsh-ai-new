@@ -71,13 +71,13 @@ function html(m){
  '</ul><h3>الزوايا والمعاينات</h3><p>'+escape(a.viewsNote)+'</p><div class="views">'+[...a.views,...(a.details??[])].map(f=>'<figure><a href="'+link(f)+'"><img loading="lazy" src="'+link(f)+'" alt="'+escape(f.label)+'"></a><figcaption>'+escape(f.label)+'</figcaption></figure>').join("")+
  '</div><p>المصدر والترخيص: <a rel="noreferrer" href="'+escape(a.source)+'">'+escape(a.license)+'</a>'+(a.creditFiles??[]).map(f=>' · <a href="'+link(f)+'">'+escape(f.label)+'</a>').join("")+'</p></article>').join("")+'</main></html>';
 }
-export function registerStudioStockroom(app,{requireAdmin,requireRole,route,pool},{
+export function registerStudioStockroom(app,{requireAdmin,requirePermission,route,pool},{
  directory=process.env.STUDIO_OWNER_STOCKROOM_DIR,aliasDirectory=process.env.STUDIO_OWNER_STOCKROOM_ALIAS_DIR,locationDirectory=process.env.STUDIO_OWNER_LOCATION_DIR,allowFull=process.env.STUDIO_OWNER_ENABLE_FULL_CAST==="1"
 }={}){
  if(!directory&&!locationDirectory)return false;
  if([directory,aliasDirectory,locationDirectory].filter(Boolean).some(d=>!isAbsolute(d)))throw Error("Stockroom needs absolute release, aliases and location paths");
  const root=directory?resolve(directory):null,locationRoot=locationDirectory?resolve(locationDirectory):null;
- const auth=[requireAdmin,requireRole("owner")];
+ const auth=[requireAdmin,requirePermission("studio")];
  const headers=res=>res.set({"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"});
  const baseline=()=>readFile(resolve(root,"manifest.json"),"utf8").then(raw=>readCatalog(raw,allowFull));
  if(root&&pool)registerStudioOwnerReferences(app,{pool,base:studioStockroomPath,baseline,auth,route,headers});

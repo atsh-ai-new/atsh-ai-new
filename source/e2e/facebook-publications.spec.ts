@@ -89,5 +89,28 @@ test("real admin offers preview and explicitly confirmed organic Page post",asyn
   expect(pair.map(r=>r.status()).sort()).toEqual([200,202]);
   expect((await (await page.request.get(rejectedUrl)).json()).state).toBe("unconfirmed");
   expect((await posts()).slice(basePosted)).toHaveLength(2);
+  if(!mobile){
+   for(const mode of ["matching","wrong-photo-page","wrong-story-page","unpublished","photo-read-timeout","post-timeout","unsafe-id","wrong-post-id"]){
+    const {rows:[row]}=await pool.query("INSERT INTO packages(name,price,currency,is_custom_quote,is_published) VALUES($1,0,'EGP',true,true) RETURNING id",["اختبار إيصال "+mode+" "+unique]);
+    const url=root+"/package/"+row.id;
+    const preview=await(await page.request.get(url)).json();
+    const before=(await posts()).length;
+    const sent=await send(url,preview);
+    const matched=mode==="matching",state=matched?"published":"unconfirmed";
+    expect(sent.status(),mode).toBe(matched?201:202);
+    const body=await sent.json();
+    expect(body.state,mode).toBe(state);
+    expect(body.photoId).toBeUndefined();
+    if(matched)expect(body.postUrl).toMatch(/^https:\/\/www\.facebook\.com\/61587637301618\/posts\/[0-9]+$/);
+    else expect(body.postUrl).toBeNull();
+    const {rows:[receipt]}=await pool.query("SELECT state,photo_id,post_id FROM facebook_publications WHERE kind='package' AND item_key=$1",[row.id]);
+    expect(receipt.state,mode).toBe(state);
+    if(["post-timeout","unsafe-id"].includes(mode))expect(receipt.photo_id,mode).toBeNull();
+    else expect(receipt.photo_id,mode).toMatch(/^[0-9]+$/);
+    if(!matched)expect(receipt.post_id,mode).toBeNull();
+    expect((await send(url,preview)).status()).toBe(200);
+    expect((await posts()).length,mode).toBe(before+1);
+   }
+  }
  }finally{await pool.end();}
 });

@@ -44,3 +44,11 @@ a temporary `ATSH_TEST_META_POSTS` path, `ATSH_META_PAGE_TOKEN=fake-test-meta`,
 record path, local database URL, `ATSH_TEST_OWNER_EMAIL` and
 `ATSH_TEST_OWNER_PASSWORD` for `e2e/facebook-publications.spec.ts`.
 The fixture blocks all external fetches; no public post is generated.
+
+A success response with only a valid decimal-string photo ID is stored internally and checked
+using Meta's [Photo](https://developers.facebook.com/docs/graph-api/reference/photo/) and
+[Post](https://developers.facebook.com/docs/graph-api/reference/post/) reads. Both must identify
+the same verified Page; the linked story must be published and not hidden. The app never
+issues another publish request for that reserved revision. A missing ID, a mismatch, or an
+inconclusive response stays unconfirmed for manual reconciliation. No Post/Photo API response
+or token is logged, and the photo ID is not exposed through the admin response.

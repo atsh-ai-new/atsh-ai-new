@@ -104,12 +104,19 @@ async function draftFor(pool,kind,id,pricePackage,priceSystem){
  return {kind,id,title,priceText,checkoutUrl,previewUrl,imageUrl,imageIsBrand,caption};
 }
 
+const validPhotoId=id=>typeof id==="string"&&/^[1-9][0-9]{4,31}$/.test(id);
 export function metaPagePublisher(fetcher=fetch){
  const token=()=>process.env.ATSH_META_PAGE_TOKEN?.trim();
  const version=()=>process.env.ATSH_META_GRAPH_VERSION?.trim();
  const config=()=>process.env.ATSH_META_PAGE_PUBLISH_READY==="true"&&!!token()&&/^v[0-9]{2,3}\.[0-9]{1,2}$/.test(version()??"");
  const auth=()=>({Authorization:"Bearer "+token()});
  const graph=path=>"https://graph.facebook.com/"+version()+path;
+ const readNode=async(id,fields)=>{
+  const r=await fetcher(graph("/"+id+"?fields="+encodeURIComponent(fields)),{
+   headers:auth(),signal:AbortSignal.timeout(4000),redirect:"error",
+  });
+  return r.ok?await r.json():null;
+ };
  return {
   config,
   async verify(){
@@ -141,7 +148,18 @@ export function metaPagePublisher(fetcher=fetch){
    });
    if(!result.ok)return null;
    const payload=await result.json();
-   return postUrl(payload.post_id)?payload.post_id:null;
+   if(!payload||payload.error)return null;
+   const photoId=validPhotoId(payload.id)?payload.id:null;
+   const postId=postUrl(payload.post_id)?payload.post_id:null;
+   return {photoId,postId,lookup:!!photoId&&payload.post_id==null};
+  },
+  async reconcilePhoto(photoId){
+   if(!validPhotoId(photoId))return null;
+   const photo=await readNode(photoId,"id,from,page_story_id");
+   if(photo?.error||photo?.id!==photoId||photo?.from?.id!==facebookPageId||!postUrl(photo.page_story_id))return null;
+   const story=await readNode(photo.page_story_id,"id,from,is_published,is_hidden");
+   return !story?.error&&story?.id===photo.page_story_id&&story?.from?.id===facebookPageId
+    &&story.is_published===true&&story.is_hidden===false?story.id:null;
   },
  };
 }
@@ -204,11 +222,19 @@ export function registerFacebookPublications(app,{pool,requireAdmin,requireOwner
    audit=log.rows[0].id;
    await client.query("COMMIT");
   }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
-  let post;
-  try{post=await publisher.publish(draft,jpeg);}catch{/* Unknown provider outcome must never automatically post again. */}
+  let outcome;
+  try{outcome=await publisher.publish(draft,jpeg);}catch{/* Unknown provider outcome must never automatically post again. */}
+  const photo=validPhotoId(outcome?.photoId)?outcome.photoId:null;
+  let post=outcome?.postId;
+  if(photo&&!post&&outcome?.lookup){
+   // Keep a verified-format receipt even if the read-only reconciliation times out.
+   try{await pool.query("UPDATE facebook_publications SET photo_id=$2 WHERE id=$1",[id,photo]);}
+   catch{console.error(JSON.stringify({event:"facebook_publication_photo_receipt_failed",id}));}
+   try{post=await publisher.reconcilePhoto(photo);}catch{/* Unconfirmed; never re-POST. */}
+  }
   const state=postUrl(post)?"published":"unconfirmed";
   try{
-   await pool.query("UPDATE facebook_publications SET state=$2,post_id=$3 WHERE id=$1",[id,state,post??null]);
+   await pool.query("UPDATE facebook_publications SET state=$2,post_id=$3,photo_id=$4 WHERE id=$1",[id,state,postUrl(post)?post:null,photo]);
    await pool.query("UPDATE audit_logs SET action=$2 WHERE id=$1",[audit,"facebook.publication."+state]);
   }catch{console.error(JSON.stringify({event:"facebook_publication_receipt_update_failed",id,state}));}
   res.status(state==="published"?201:202).json(receipt({state,post_id:post}));

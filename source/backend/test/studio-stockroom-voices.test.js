@@ -17,7 +17,7 @@ test("the owner sees a distinct installed-catalog Cairene ID per stable native c
  const app=express();
  registerStudioStockroom(app,{
   requireAdmin:(req,res,next)=>req.get("x-test-role")?next():res.sendStatus(401),
-  requireRole:role=>(req,res,next)=>req.get("x-test-role")===role?next():res.sendStatus(403),
+  requirePermission:key=>(req,res,next)=>key==="studio"&&["owner","studio"].includes(req.get("x-test-role"))?next():res.sendStatus(403),
   route:fn=>(req,res,next)=>Promise.resolve(fn(req,res)).catch(next),
  },{directory:root,allowFull:true});
  const server=app.listen(0,"127.0.0.1");
@@ -26,6 +26,7 @@ test("the owner sees a distinct installed-catalog Cairene ID per stable native c
   const url="http://127.0.0.1:"+server.address().port+studioStockroomPath;
   assert.equal((await fetch(url+"/manifest")).status,401);
   assert.equal((await fetch(url+"/manifest",{headers:{"x-test-role":"staff"}})).status,403);
+  assert.equal((await fetch(url+"/manifest",{headers:{"x-test-role":"studio"}})).status,200);
   const owner={headers:{"x-test-role":"owner"}};
   const res=await fetch(url+"/manifest",owner);
   assert.equal(res.status,200);

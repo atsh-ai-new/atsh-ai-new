@@ -3,6 +3,7 @@ import { z } from "zod";
 import {registerPortraitRoutes,portraitCancelSQL} from "./portrait-worker.js";
 import {onlineStudioCairoCatalog,studioCairoVoiceSchema,voiceIdSchema,voicePerformanceModes,voicePerformanceSchema,performancePolicySchema,synthesizeStudioCairoVoice} from "./studio-voices.js";
 import {registerLayeredRoutes,layeredCancelSQL,completeWalk} from "./layered-worker.js";
+import {studioCinemaProtectedDraftId} from "./studio-cinema.js";
 import { createHash } from "node:crypto";
 const color=z.string().regex(/^#[0-9a-f]{6}$/i);
 const id=z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
@@ -73,8 +74,8 @@ export function characterDraftView(row){
   const { _jobToken,_rendererJobId,_jobProgress,_productionError,_cancelRequested,_studioSaved,_studioTarget,_cinemaManifest,_godotPilot,...plan}=row.production_plan||{};
   return {...row,production_plan:plan,has_video:Boolean(row.video_size),studioSaved:_studioSaved!==false,studioTargetId:_studioTarget?.id||null,progress:_jobProgress||null,productionError:_productionError||null,cancelRequested:Boolean(_cancelRequested)};
 }
-export function registerCharacterRoutes(app,{pool,requireAdmin,requirePermission,requireRole,roles,route,rateLimit,updateSchema,auditChange}){
- const auth=[requireAdmin,requirePermission("assistant"),requireRole(...roles)];
+export function registerCharacterRoutes(app,{pool,requireAdmin,requirePermission,route,rateLimit,updateSchema,auditChange}){
+ const auth=[requireAdmin,requirePermission("studio")];
  const uuid=/^[0-9a-f-]{36}$/i;
  registerPortraitRoutes(app,{pool,auth,route,rateLimit,auditChange});
  registerLayeredRoutes(app,{pool,auth,route,rateLimit,auditChange});
@@ -84,6 +85,7 @@ export function registerCharacterRoutes(app,{pool,requireAdmin,requirePermission
   const c=await pool.connect();try{await c.query("BEGIN");
   let target;
   if(x.studioTargetId){
+   if(x.studioTargetId.toLowerCase()===studioCinemaProtectedDraftId()?.toLowerCase()){await c.query("ROLLBACK");return res.status(404).end();}
    if(x.studioSaved!==false){await c.query("ROLLBACK");return res.status(400).json({error:"الهدف للمراجعة المؤقتة فقط."});}
    const q=await c.query("SELECT id,updated_at::text AS stamp,status FROM content_studio_drafts WHERE id=$1 AND production_plan->'animation'->>'renderer'='layers-v1' AND COALESCE(production_plan->>'_studioSaved','true')<>'false' FOR SHARE",[x.studioTargetId]);
    if(!q.rowCount||q.rows[0].status==="generating"){await c.query("ROLLBACK");return res.status(409).json({error:"المشروع الأصلي مش متاح دلوقتي."});}
@@ -106,6 +108,7 @@ export function registerCharacterRoutes(app,{pool,requireAdmin,requirePermission
    const target=q.rows[0].target;
    let projectId=req.params.id;
    if(target){
+    if(typeof target.id==="string"&&target.id.toLowerCase()===studioCinemaProtectedDraftId()?.toLowerCase()){await c.query("ROLLBACK");return res.status(404).end();}
     const promoted=await c.query(`UPDATE content_studio_drafts d SET title=p.title,brief_markdown=p.brief_markdown,
      production_plan=(p.production_plan-'_studioTarget')||jsonb_build_object('_studioSaved',true),
      status='video_ready',video_data=p.video_data,video_size=p.video_size,video_generated_at=p.video_generated_at,
