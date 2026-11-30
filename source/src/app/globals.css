@@ -728,10 +728,8 @@ html[dir="ltr"] .atsh-floating-actions,html[dir="ltr"] .atsh-global-language{rig
 /* Three visible floating controls; contact submenu opens toward page content. */
 .atsh-contact-group{position:relative;display:flex;align-items:center;justify-content:center}
 .atsh-fab-contact-menu{background:#27659b}
-.atsh-contact-symbols{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;align-items:center;justify-items:center;width:32px;height:32px;font-size:15px;line-height:1;font-weight:800}
-.atsh-contact-symbols span:nth-child(2){color:#79f0a3}
-.atsh-contact-symbols span:nth-child(3){color:#a7d5ff}
-.atsh-contact-symbols span:nth-child(4){color:#9de0ff}
+.atsh-fab-label{display:grid;justify-items:center;gap:2px;font-size:11px;line-height:1;font-weight:800;text-align:center;white-space:nowrap;font-family:inherit}
+.atsh-fab-label>bdi{font-size:12px}
 .atsh-contact-submenu{position:absolute;bottom:0;display:flex;flex-direction:column;gap:9px;align-items:center;z-index:2}
 html[dir="rtl"] .atsh-contact-submenu{left:calc(100% + 10px)}
 html[dir="ltr"] .atsh-contact-submenu{right:calc(100% + 10px)}
