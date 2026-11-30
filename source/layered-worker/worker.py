@@ -28,7 +28,9 @@ def process(api,job,cache=None,cinema=None,godot_motion=None,godot_pilot=False,n
     id,token=job["id"],job["jobToken"]
     if not UUID.fullmatch(id) or not KEY.fullmatch(token):raise ValueError("Invalid job")
     status={"stage":"layered_running",**({} if cinema else {"mouthCues":True,"shotCache":not godot_pilot})};stop=threading.Event();cancel=threading.Event()
-    if native_cutouts is not None and not cinema and not godot_pilot:status["nativeModels"]=native_cutouts.digest
+    if native_cutouts is not None and not cinema and not godot_pilot:
+        status["nativeModels"]=native_cutouts.digest
+        if native_cutouts.kids_motion:status["nativeKidsMotion"]=True
     common={"id":id,"jobToken":token};prefix="/api/integrations/layered-worker/"
     def heartbeat():
         last=time.monotonic()
@@ -103,6 +105,7 @@ def main():
         from native_cutout import NativeCutouts
         native_cutouts=NativeCutouts(ordinary_native_root,os.environ["STUDIO_NATIVE_MODELS_SHA256"],os.environ["STUDIO_NATIVE_MODELS_BLENDER"])
     cap={"shotCache":True,"mouthCues":True,**({"nativeModels":native_cutouts.digest} if native_cutouts else {})}
+    if native_cutouts and native_cutouts.kids_motion:cap["nativeKidsMotion"]=True
     claim_endpoint="/api/integrations/layered-worker/claim"
     if godot_pilot:
         cap={"godotPilot":True,"mouthCues":True,"shotCache":False}
