@@ -7,7 +7,7 @@ import StudioCinemaReview,{type StudioCinemaPilot} from "./studio-cinema-review"
 import {useEffect,useRef,useState} from "react";
 import {voiceStatus,voiceStatusText,type VoiceAvailability} from "./studio-voice-status";
 import VoiceIdentity,{voiceNames} from "./studio-voices";
-import {cinematicSets,cinematicSetChoices,cinematicSetForSnapshot,type CinematicSet} from "./studio-starter";
+import {cinematicSets,cinematicSetChoices,cinematicSetForSnapshot,type CinematicSet,type SelectableCinematicSet} from "./studio-starter";
 import {hydrateSuggestion,suggestionCandidates,type SuggestionAsset} from "./studio-suggestion";
 import {attachAutomaticEffect,reconcileEffects} from "./studio-effect-lifecycle";
 import StudioDialogueWaveform from "./studio-dialogue-waveform";
@@ -172,8 +172,8 @@ export default function CartoonStudio(){
  const [deliveryDraft,setDeliveryDraft]=useState<{source:string;projectId:string;id:string}|null>(null);
  useEffect(()=>{setCustomerProject("");setClientProjects(null);setDeliveryDraft(null);},[draft?.id]);
  const [quickAsset,setQuickAsset]=useState<(AssetEntry&{payload:AssetData})|null>(null),[quickScript,setQuickScript]=useState(""),[quickSeconds,setQuickSeconds]=useState(6);
- const [quickLocation,setQuickLocation]=useState<CinematicSet|"library"|"plain">("workshop");
- const [sceneSet,setSceneSet]=useState<CinematicSet>("workshop");
+ const [quickLocation,setQuickLocation]=useState<SelectableCinematicSet|"library"|"plain">("workshop");
+ const [sceneSet,setSceneSet]=useState<SelectableCinematicSet>("workshop");
  const [quickBackdrop,setQuickBackdrop]=useState<(AssetEntry&{payload:AssetData})|null>(null);
  const [quickMove,setQuickMove]=useState<QuickMove>("");
  const [quickFormat,setQuickFormat]=useState<StudioFormat>("9:16");

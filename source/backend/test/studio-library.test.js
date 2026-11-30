@@ -42,7 +42,8 @@ test('five audited baked plates are retired from fresh picks and seed, but old f
  }
  assert.equal('studio' in cinematicSetChoices,false);
  assert.equal('street' in cinematicSetChoices,false);
- for(const id of ['f96d60ef-9ef7-5d27-981f-e0bd757d2883','ced141a6-498d-5a89-aa60-31885a483a9f','93b35494-3f35-56a2-b046-3620f6bc8c57','01bdaf68-8fc1-505b-9528-9974dda45b4f'])assert.equal(cinematicSetForSnapshot(id),undefined);
+ for(const id of ['f96d60ef-9ef7-5d27-981f-e0bd757d2883','ced141a6-498d-5a89-aa60-31885a483a9f'])assert.equal(cinematicSetForSnapshot(id),'studio');
+ for(const id of ['93b35494-3f35-56a2-b046-3620f6bc8c57','01bdaf68-8fc1-505b-9528-9974dda45b4f'])assert.equal(cinematicSetForSnapshot(id),'street');
  assert.equal(cinematicSetForSnapshot('e137cedd-0f84-4369-b275-260d69148fd8'),'workshop');
  assert.ok(catalog.some(x=>x.files.some(f=>f.file==='cin-pickup-wide-v1.webp')));
 });
