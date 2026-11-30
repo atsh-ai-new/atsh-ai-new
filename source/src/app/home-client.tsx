@@ -46,9 +46,11 @@ function HomeSystemOfferCard({item,locale,featured=false,assetId}:{item:HomeCata
  const copyPrice=item.ownershipPrices?.copy;
  const basePrice=item.basePrice;
  return <article className="package-card home-system-card" data-home-system-card={item.slug} data-home-package-system={featured?undefined:item.slug}>
-  <a href={demoHref} className="home-system-card-cover" aria-label={t("معاينة ","Preview ")+item.name}><SystemThumbnail slug={item.slug} name={item.name} assetId={assetId||item.previewAssetId} imageUrl={item.imageUrl} height={156}/></a>
-  <CatalogCoverCredit slug={item.slug} imageUrl={item.imageUrl} locale={locale}/>
-  <h3>{item.name}</h3><p className="home-system-card-description">{item.description}</p>
+  <div className="home-system-card-media">
+   <a href={demoHref} className="home-system-card-cover" aria-label={t("معاينة ","Preview ")+item.name}><SystemThumbnail slug={item.slug} name={item.name} assetId={assetId||item.previewAssetId} imageUrl={item.imageUrl} height={156}/></a>
+   <div className="home-system-card-credit"><CatalogCoverCredit slug={item.slug} imageUrl={item.imageUrl} locale={locale}/></div>
+  </div>
+  <h3 title={item.name}>{item.name}</h3><p className="home-system-card-description" title={item.description}>{item.description}</p>
   <div className="package-price home-system-card-price">
    {typeof copyPrice?.price==="number"&&Number.isFinite(copyPrice.price)&&copyPrice.price>=0?<strong>{t("النسخة التشغيلية:","Licensed copy:")} <AddonPrice item={copyPrice} locale={locale}/></strong>:typeof basePrice==="number"&&Number.isFinite(basePrice)&&basePrice>=0?<strong>{t("السعر الأساسي:","Base price:")} {en?englishPrice(basePrice):formatEgp(basePrice)}</strong>:<strong>{t("السعر حسب العرض","Price on request")}</strong>}
    <small>{t("قبل الضرائب والإضافات","Before taxes and add-ons")}</small>
