@@ -1,0 +1,14 @@
+# Storefront visual identities
+
+- The 168 original themes retain their IDs, commerce engine settings and full 36-SKU lifecycle.
+- Each storefront has an independent hero photograph. The 30 existing commissioned identity photographs remain in `source/public/store-identities`; 21 new industry-specific photographic contact sheets are in `source/public/store-cover-scenes`. Each sheet contains eight independent 2:1 photographs in two columns and four rows, ordered Canvas, Pulse, Atelier, Gridline, Nightshift, Grove, Folio, Swift. Only the 138 missing identity scenes are assigned to stores.
+- Gallery previews show the assigned hero photograph at large scale, with category labels instead of repeated product pictures. Cover scene positions are stable between gallery and store preview.
+- The storefront product grid displays 12 distinct representative family pictures, one card per family; the product details show three independently priced and stocked SKU choices. A family retains its representative photograph when a customer opens its detail panel or previews another style for the same industry. It is not presented as a photograph of an exact SKU/colour.
+- The dedicated picks section links to categories without repeating product photos. The 8 design directions have more differentiated hero composition, page backgrounds, typography and colour treatment.
+- Photos are original generated illustrative imagery, not real business premises or real products offered for sale.
+
+## Image generation prompt set
+
+The built-in image generator was used with the following contact-sheet brief for each of the 21 industries: Create exactly two columns by four rows of distinct wide horizontal photographs. Equal-sized photographs fill their frames, with no labels, text, watermarks, borders or gaps. Authentic high-quality editorial photography; a separate scene, composition, subject arrangement and camera angle per panel. In reading order: natural editorial daylight; bold energetic retail campaign; elegant luxury retail; professional bright geometric showroom; cinematic atmospheric dark lighting; organic warm natural light; graphic creative editorial; fresh accessible everyday retail. Industry-specific subject matter included clothing, furniture interiors, electronics, children's products, toys, footwear/bags, jewelry, fitness, beauty, eyewear/watches, gifts, plants, fragrance, food, bookstore, pets, digital design, automotive, kitchenware, general merchandise and hardware.
+
+Each original square photograph sheet was encoded as WebP, preserving the independent scene boundaries. The UI clips a single scene with the original two-to-one aspect ratio and a small internal edge crop to guard imperfect sheet boundaries, rather than reusing the same photograph or cropping a product atlas for the hero. Manual review of the full 168-cover contact sheet and pairwise pixel and perceptual hash audit found 168 distinct images.
