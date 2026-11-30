@@ -10,7 +10,7 @@ const mime=req=>(req.get("content-type")||"").split(";")[0].trim().toLowerCase()
 const safeName=/^[\p{L}\p{M}\p{N}]+(?:[ ._'’-][\p{L}\p{M}\p{N}]+)*$/u;
 const bad=(res,status,error)=>res.status(status).json({error});
 export const storageKeyFor=character=>{
- const releases={rain:"atsh-rocketbox-hanaa-refined-v1",female:"atsh-rocketbox-sherin-refined-v1"};
+ const releases={rain:"atsh-rocketbox-hanaa-refined-v1",female:"atsh-rocketbox-sherin-refined-v1",boy:"atsh-rocketbox-omar-refined-v1",spring:"atsh-rocketbox-salma-refined-v1"};
  const version=releases[character.id];
  return version&&character.assetKey===version?character.id+"-"+version:character.id;
 };

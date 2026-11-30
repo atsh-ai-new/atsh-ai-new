@@ -38,7 +38,7 @@ export type StudioCairoVoiceId=(typeof studioCairoVoiceIds)[number];
 export const isStudioCairoVoice=(id:unknown):id is StudioCairoVoiceId=>typeof id==="string"&&(studioCairoVoiceIds as readonly string[]).includes(id);
 export const defaultStudioCairoVoice=(i:number):StudioCairoVoiceId=>(["egyptian-female","egyptian-male","egyptian-female-2","egyptian-male-2"] as const)[i%4];
 export type Voice = {voiceId?:VoiceId;engine:"tiny-ar-msa";pitch:number;speed:number;intonation:number};
-export type Character={id:string;name:string;skin:string;shirt:string;hairColor:string;hair:"short"|"long"|"bald";glasses:boolean;beard:boolean;voice:Voice;artwork?:ArtSnapshot;nativeModel?:"adam-v3"|"karim-v3"|"hanaa-v1"|"sherin-v1"};
+export type Character={id:string;name:string;skin:string;shirt:string;hairColor:string;hair:"short"|"long"|"bald";glasses:boolean;beard:boolean;voice:Voice;artwork?:ArtSnapshot;nativeModel?:"adam-v3"|"karim-v3"|"hanaa-v1"|"sherin-v1"|"omar-v1"|"salma-v1"};
 export type Placement={characterId:string;position:"left"|"center-left"|"center"|"center-right"|"right";expression:"neutral"|"happy"|"curious"|"serious";gesture:"idle"|"wave"|"point"|"explain";outfitId?:string;walkDirection?:WalkDirection;pose:"stand"|"sit"|"walk";action?:ArtAction};
 export const performanceNames={
  natural:"طبيعي",sales:"بيع مباشر",friendly_marketing:"تسويق ودي",promotion:"إعلان عرض",luxury:"إعلان فاخر",

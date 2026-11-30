@@ -44,7 +44,7 @@ function readLocations(raw){
 }
 function readCatalog(raw,allowFull){
  const m=JSON.parse(raw);
- const releaseCast=new Map([["snow-only",["snow"]],["snow-karim",["snow","man"]],["snow-karim-women",["snow","man","rain","female"]],["spring-only",["spring"]],["snow-karim-spring",["snow","man","spring"]]]);
+ const releaseCast=new Map([["snow-only",["snow"]],["snow-karim",["snow","man"]],["snow-karim-women",["snow","man","rain","female"]],["native-six",["snow","man","rain","female","boy","spring"]],["spring-only",["spring"]],["snow-karim-spring",["snow","man","spring"]]]);
  const expected=releaseCast.get(m.releaseChannel)??(allowFull&&m.releaseChannel==="complete"?castIds:[]);
  if(m.scope!=="owner-stockroom"||m.public!==false||!expected.length||!Array.isArray(m.characters)||m.characters.length!==expected.length||!expected.every((id,i)=>m.characters[i]?.id===id))throw Error("Unsafe stockroom catalog");
  const permitted=new Set();
