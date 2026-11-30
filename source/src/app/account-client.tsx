@@ -95,6 +95,37 @@ export default function CustomerAccount({locale="ar"}:{locale?:"ar"|"en"}){const
   }catch{setMessage("تعذر تحميل مسودات مشروعاتك");}
  },[]);
 
+ const workspaceOfferEnd=workspace?.draftInvoice?.promotionEndsAt;
+ const chosenDraft=projectDrafts.find(d=>d.id===selectedProjectDraft);
+ const projectOfferEnd=chosenDraft&&!chosenDraft.linked_journey_id?chosenDraft.draft.draftInvoice?.promotionEndsAt:undefined;
+ useEffect(()=>{
+  if(action!=="dashboard"||accountStatus!=="authenticated")return;
+  const times=[workspaceOfferEnd,projectOfferEnd].filter((value):value is string=>Boolean(value)).map(Date.parse).filter(Number.isFinite);
+  if(!times.length)return;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const check=()=>{
+   if(timer)clearTimeout(timer);
+   const now=Date.now();
+   if(Math.min(...times)<=now){
+    if(projectOfferEnd&&Date.parse(projectOfferEnd)<=now){
+     setProjectDrafts(previous=>previous.map(d=>d.id===selectedProjectDraft&&!d.linked_journey_id?{...d,draft:{...d.draft,draftInvoice:undefined}}:d));
+     void loadDrafts();
+    }
+    if(workspaceOfferEnd&&Date.parse(workspaceOfferEnd)<=now){
+     const realExpiry=workspaceOfferEnd;
+     setWorkspace(previous=>previous?.draftInvoice?.promotionEndsAt===realExpiry?{...previous,draftInvoice:undefined}:previous);
+     void fetch("/api/customer/auth/workspace",{credentials:"include",cache:"no-store"})
+      .then(r=>r.ok?r.json():null).then(data=>{if(data)setWorkspace(previous=>previous?.draftInvoice&&previous.draftInvoice.promotionEndsAt!==realExpiry?previous:data.workspace?.draft??{});}).catch(()=>{});
+    }
+    return;
+   }
+   timer=setTimeout(check,Math.min(Math.min(...times)-now+25,2_000_000_000));
+  };
+  check();
+  window.addEventListener("focus",check);
+  return()=>{if(timer)clearTimeout(timer);window.removeEventListener("focus",check);};
+ },[action,accountStatus,workspaceOfferEnd,projectOfferEnd,selectedProjectDraft,loadDrafts]);
+
  useEffect(()=>{
   if(hubTab!=="services"||!selectedProjectDraft){setActiveServices([]);return;}
   let live=true;setServicesError("");

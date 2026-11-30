@@ -37,6 +37,7 @@ import { readFile } from "node:fs/promises";
 import { buildJourneyInstructions, extractAssistantText } from "./journey-engine.js";
 import { buildVisitorInstructions } from "./visitor-assistant.js";
 import { priceSectorSelection } from "./sector-pricing.js";
+import {activeSystemPromotionsSql,applySystemPromotion,excludedSystemPromotion} from "./system-promotion.js";
 import {publicOwnership,isNewCatalogOffer, ensureOwnership,resolveOwnership,ownershipModes,ownershipLabels,sectorTariff,resetOwnership,isApprovedSystemTierScope,readApprovedSystemOwnership } from "./product-ownership.js";
 import { calculateUnifiedPricing } from "./pricing-engine.js";
 import { renderContractTemplate, makeContractContext } from "./contract-template-render.js";
@@ -105,6 +106,7 @@ await pool.query(await readFile(new URL("../db/addon_categories_20261126.sql", i
 await pool.query(await readFile(new URL("../db/approved_addon_prices_20261126.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/package_discounts_20261126.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/product_ownership_20261126.sql", import.meta.url), "utf8"));
+await pool.query(await readFile(new URL("../db/system_promotions_20261130.sql",import.meta.url),"utf8"));
 await pool.query(await readFile(new URL("../db/order_submission_idempotency_stage54.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/site_demo_assets.sql",import.meta.url),"utf8"));
 await pool.query(await readFile(new URL("../db/content_studio_assets_20261126.sql",import.meta.url),"utf8"));
@@ -733,15 +735,18 @@ async function pricedSectorCatalog(db,items,{includeAddons=true,configuration=fa
     : await db.query("SELECT scope,owner_key,code,amount,pricing_type FROM unified_price_items WHERE scope='sector' AND code='base' AND owner_key=$1",[items[0].slug]);
   const prices=new Map(result.rows.map(row=>[row.scope+":"+row.owner_key+":"+row.code,row]));
   const shared=includeAddons?(await db.query("SELECT code,name,description,price,pricing_type,is_active,is_required,list_price,discount_percent FROM shared_addons ORDER BY sort_order,code")).rows:[];
+  const promotions=new Map((await db.query(activeSystemPromotionsSql)).rows.map(row=>[row.target,row]));
   const centralCodes=new Set(shared.map(a=>a.code));
   const activeShared=shared.filter(a=>a.is_active).map(a=>({code:a.code,name:a.name,description:a.description,price:Number(a.price),list_price:Number(a.list_price),discount_percent:Number(a.discount_percent),pricingType:a.pricing_type,isRequired:a.is_required}));
   return Promise.all(items.map(async item=>{
     if(!item||typeof item!=="object")return item;
     const base=prices.get("sector:"+item.slug+":base");
-    const ownershipPrices=isApprovedSystemTierScope(item.slug)
+    const regularPrices=isApprovedSystemTierScope(item.slug)
       ? await readApprovedSystemOwnership(db,item.slug,{configuration:configuration&&item.published===true})
       : publicOwnership("sector",item.slug,await ensureOwnership(db,"sector",item.slug,item.name,base?.amount??null));
-    const offer={...item,basePrice:item.slug==="commerce-engine"||sectorTariff(item.slug)?ownershipPrices?.copy?.price??null:base?Number(base.amount):null,ownershipPrices};
+    const ownershipPrices=applySystemPromotion(item.slug,regularPrices,promotions);
+    const requiresOwnershipRow=item.slug==="commerce-engine"||isApprovedSystemTierScope(item.slug)||sectorTariff(item.slug);
+    const offer={...item,basePrice:ownershipPrices?.copy?.price??(requiresOwnershipRow?null:base?.amount!=null?Number(base.amount):null),ownershipPrices};
     if(!includeAddons)return offer;
     return {...offer,pricedAddons:[...activeShared.filter(a=>!Array.isArray(item.includedAddonCodes)||!item.includedAddonCodes.includes(a.code)),...(Array.isArray(item.pricedAddons)?item.pricedAddons:[]).filter(a=>!centralCodes.has(a.code)&&!reservedAddonCodes.has(a.code)).map(addon=>{
         const price=prices.get("sector_addon:"+item.slug+":"+addon.code);
@@ -786,7 +791,7 @@ async function priceOwnershipDraft(db,draft){
  const vatRate=Number(settings.rows[0]?.vat_rate??0);
  const result=calculateUnifiedPricing({...calculated,vatRate});
  const items=result.lines.filter(x=>x.code!=="package"||price).map(x=>({name:x.code==="package"?title+" — "+ownershipLabels[mode]:x.name,amount:x.amount,period:x.period}));
- return {...draft,draftInvoice:{title,items,subtotal:result.subtotal,vat:result.vatAmount??0,total:result.total,...result.billing,currency:"EGP",savedAt:new Date().toISOString()}};
+ return {...draft,draftInvoice:{title,items,subtotal:result.subtotal,vat:result.vatAmount??0,total:result.total,...result.billing,currency:"EGP",savedAt:new Date().toISOString(),...(calculated.sectorQuote?.promotionEndsAt?{promotionEndsAt:calculated.sectorQuote.promotionEndsAt}:{})}};
 }
 app.get("/api/sector-price",route(async(req,res)=>{
   const slug=typeof req.query.slug==="string"?req.query.slug:"";
@@ -1618,6 +1623,56 @@ app.post("/api/admin/team/:id/purge",requireAdmin,requirePermission("team"),requ
  }catch(e){await client.query("ROLLBACK");if(e.code==="23503")return res.status(409).json({error:"تعذر حذف العضو بسبب بيانات مرتبطة؛ أوقف الحساب بدلًا من الحذف."});throw e;}finally{client.release();}
 }));
 await pool.query("ALTER TABLE packages ADD COLUMN IF NOT EXISTS deleted_at timestamptz");
+// A global offer is separate from packages and the separately managed store product.
+const systemPromotionTarget=z.string().max(100).regex(/^(?:\*|[a-z0-9]+(?:-[a-z0-9]+)*)$/);
+const systemPromotionSchema=z.object({
+ target:systemPromotionTarget,discountPercent:z.number().finite().positive().max(100)
+  .refine(value=>Math.abs(Math.round(value*100)-value*100)<1e-6),
+ durationHours:z.number().int().min(1).max(24*365)
+}).strict();
+app.get("/api/admin/system-promotions",requireAdmin,requirePermission("products"),route(async(_req,res)=>{
+ const current=await pool.query(activeSystemPromotionsSql+" ORDER BY target");
+ res.set("Cache-Control","private, no-store").json({promotions:current.rows});
+}));
+app.post("/api/admin/system-promotions",requireAdmin,requirePermission("products"),route(async(req,res)=>{
+ const parsed=systemPromotionSchema.safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:"أدخل نسبة أكبر من صفر ومدة من ساعة إلى سنة."});
+ const {target,discountPercent,durationHours}=parsed.data;
+ if(excludedSystemPromotion(target))return res.status(404).json({error:"عرض المتاجر مستقل عن تخفيضات الأنظمة المخصصة."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  // Serialize administrative changes and audit snapshots, including the first promotion.
+  await client.query("SELECT pg_advisory_xact_lock(20261130,421)");
+  const catalog=await client.query("SELECT content FROM site_pages WHERE slug='catalog' AND locale='ar' FOR SHARE");
+  const items=catalog.rows[0]?.content?.items;
+  if(!Array.isArray(items)||!items.some(item=>item&&!item.archived&&!excludedSystemPromotion(item.slug)&&(target==="*"||item.slug===target))){
+   await client.query("ROLLBACK");
+   return res.status(404).json({error:"لا يوجد نظام مخصص متاح لهذا العرض."});
+  }
+  const previous=(await client.query("SELECT * FROM system_promotions WHERE target=$1",[target])).rows[0]??null;
+  const saved=await client.query(`INSERT INTO system_promotions(target,discount_percent,starts_at,ends_at)
+    VALUES($1,$2,statement_timestamp(),statement_timestamp()+$3::int*interval '1 hour')
+    ON CONFLICT(target) DO UPDATE SET discount_percent=EXCLUDED.discount_percent,starts_at=EXCLUDED.starts_at,ends_at=EXCLUDED.ends_at RETURNING *`,[target,discountPercent,durationHours]);
+  const promotion=saved.rows[0];
+  await auditChange(client,req.admin.email,"system_promotion.saved","sector","00000000-0000-4000-8000-000000000001",previous,promotion);
+  await client.query("COMMIT");
+  res.json({promotion});
+ }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
+}));
+app.delete("/api/admin/system-promotions/:target",requireAdmin,requirePermission("products"),route(async(req,res)=>{
+ const parsed=systemPromotionTarget.safeParse(req.params.target==="_all"?"*":req.params.target);
+ if(!parsed.success||excludedSystemPromotion(parsed.data))return res.status(404).json({error:"العرض غير متاح."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  await client.query("SELECT pg_advisory_xact_lock(20261130,421)");
+  const old=await client.query("DELETE FROM system_promotions WHERE target=$1 RETURNING *",[parsed.data]);
+  if(old.rowCount)await auditChange(client,req.admin.email,"system_promotion.cancelled","sector","00000000-0000-4000-8000-000000000001",old.rows[0],null);
+  await client.query("COMMIT");
+  res.json({cancelled:Boolean(old.rowCount)});
+ }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
+}));
 // Independent tariff administration for both product types.
 async function ownershipProduct(db,scope,key){
  if(scope==="package"){

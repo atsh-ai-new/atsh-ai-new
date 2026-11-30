@@ -1,11 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
 import { findSector, interactiveDemoSlug, type SectorTemplate } from "@/lib/sector-catalog";
+import {useCurrentOwnership} from "@/components/system-promotion-price";
+import type {OwnershipPrices} from "@/components/ownership-selector";
 import SectorPreview from "@/components/sector-preview";
 import Link from "next/link";
 import {englishTemplateLabel} from "@/lib/sector-en";
 import { readPagePreview } from "@/lib/page-preview";
-type Item=SectorTemplate & {published?:boolean;archived?:boolean;previewUrl?:string;previewHtml?:string;demoDocumentUrl?:string;hasPreviewHtml?:boolean;demoSlug?:string;pricedAddons?:Array<{code:string;name:string;price:number;pricingType:"fixed"|"monthly"|"yearly"|"per_page";isRequired?:boolean}>;basePrice?:number|null};
+type Item=SectorTemplate & {published?:boolean;archived?:boolean;previewUrl?:string;previewHtml?:string;demoDocumentUrl?:string;hasPreviewHtml?:boolean;demoSlug?:string;pricedAddons?:Array<{code:string;name:string;price:number;pricingType:"fixed"|"monthly"|"yearly"|"per_page";isRequired?:boolean}>;basePrice?:number|null;ownershipPrices?:OwnershipPrices|null};
 export default function CatalogPreviewLoader({slug,locale="ar",initialItem,hasPublicHeading=false}:{slug:string;hasPublicHeading?:boolean;locale?:"ar"|"en";initialItem?:Item}) {const en=locale==="en";const base=en?"/en":"";const t=(ar:string,english:string)=>en?english:ar;
  const [item,setItem]=useState<Item|undefined>(initialItem?{...initialItem,demoDocumentUrl:initialItem.hasPreviewHtml?"/api/site-content/catalog?demo="+encodeURIComponent(slug)+"&document=1":undefined}:undefined);
  const [ready,setReady]=useState(Boolean(initialItem));
@@ -28,6 +30,7 @@ export default function CatalogPreviewLoader({slug,locale="ar",initialItem,hasPu
    }).catch(()=>{if(active)setItem(undefined)}).finally(()=>{if(active)setReady(true)});
    return()=>{active=false};
  },[slug,locale]);
+ const currentPrice=useCurrentOwnership(item?.ownershipPrices)?.copy;
  if(!ready&&!item)return <main lang={locale} dir={en?"ltr":"rtl"} style={{padding:30}}>{t("جارٍ تحميل المعاينة…","Loading interactive demo…")}</main>;
  if(!item)return <main lang={locale} dir={en?"ltr":"rtl"} style={{padding:30}}><h1>{t("النظام المخصص غير متاح","Demo unavailable")}</h1><Link href={`${base}/catalog`}>{t("العودة إلى المعرض","Back to catalog")}</Link></main>;
  // A persisted catalog entry can contain an older, shortened module list.
@@ -41,6 +44,6 @@ export default function CatalogPreviewLoader({slug,locale="ar",initialItem,hasPu
     <a href={item.previewUrl} target="_blank" rel="noopener noreferrer" style={{display:"inline-block",marginInlineStart:14,color:"#174e83",fontWeight:700,textDecoration:"underline"}}>{t("افتح النسخة الخارجية ↗","Open external demo ↗")}</a>
     <small style={{display:"block",color:"#64748b",marginTop:5}}>{t("الرابط يُدار من لوحة التحكم وقد يفتح موقعًا خارجيًا مستقلًا عن ATSH AI.","The linked demo is managed by ATSH AI and may open an external website.")}</small>
   </div>}
-  <SectorPreview hasPublicHeading={hasPublicHeading} key={item.slug} previewHtml={item.previewHtml} demoDocumentUrl={item.demoDocumentUrl} locale={locale} template={{...item,modules:modules.length?modules:["لوحة القيادة"],sampleRows:item.sampleRows??[],sampleStats:item.sampleStats??[]}} demoSlug={interactiveDemoSlug(item.slug,item.demoSlug)} pricedAddons={item.pricedAddons??[]} basePrice={item.basePrice??null} />
+  <SectorPreview hasPublicHeading={hasPublicHeading} key={item.slug} previewHtml={item.previewHtml} demoDocumentUrl={item.demoDocumentUrl} locale={locale} template={{...item,modules:modules.length?modules:["لوحة القيادة"],sampleRows:item.sampleRows??[],sampleStats:item.sampleStats??[]}} demoSlug={interactiveDemoSlug(item.slug,item.demoSlug)} pricedAddons={item.pricedAddons??[]} basePrice={currentPrice?.price??item.basePrice??null} copyPricing={currentPrice} />
  </>;
 }

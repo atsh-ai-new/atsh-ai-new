@@ -33,6 +33,7 @@ export function priceSectorSelection(catalog,slug,requestedCodes=[],quantities={
   const calculated=calculateUnifiedPricing({packagePrice:0,sectorQuote:{items:lines}});
   return {
     sectorSlug:slug,sectorName:item.name,needsCustomQuote:false,items:lines,
+    ...((selectedPrice??item.ownershipPrices?.copy)?.promotion?.endsAt?{promotionEndsAt:(selectedPrice??item.ownershipPrices.copy).promotion.endsAt}:{}),
     subtotal:calculated.subtotal,
     monthly:calculated.billing.monthly,
     yearly:calculated.billing.yearly

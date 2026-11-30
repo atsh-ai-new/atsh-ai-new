@@ -22,6 +22,13 @@ const projectDraftJson=row=>({...row,revision:Number(row.revision)});
 
 export function customerAuthRouter({pool,sendEmail,allowedOrigins=[],priceDraft=async(_db,draft)=>draft}){
  const router=Router();
+ // Only recalculate estimates with a timed system offer, never submitted or issued invoices.
+ const refreshExpiredEstimate=async draft=>{
+  if(draft?.source!=="catalog"||draft.sectorSlug==="commerce-engine"||!draft.ownershipMode
+    ||!draft.draftInvoice?.promotionEndsAt||Date.parse(draft.draftInvoice.promotionEndsAt)>Date.now())return draft;
+  try{return await priceDraft(pool,draft);}catch{return {...draft,draftInvoice:undefined};}
+ };
+ const readProjectDraft=async row=>projectDraftJson(row.linked_journey_id?row:{...row,draft:await refreshExpiredEstimate(row.draft)});
  const publicUrl=process.env.PUBLIC_SITE_URL;
  const session=async(res,id)=>{const q=await pool.query('SELECT session_version FROM customer_accounts WHERE id=$1',[id]);res.cookie(sessionCookie,jwt.sign({sub:String(id),kind:'customer',ver:q.rows[0].session_version},process.env.JWT_SECRET,{issuer:'atsh-ai-api',audience:'atsh-customer',expiresIn:'7d'}),cookieOptions);};
  const issue=async(client,id,purpose)=>{const token=secret();await client.query('INSERT INTO customer_auth_tokens(customer_id,purpose,token_hash,expires_at) VALUES($1,$2,$3,now()+interval \'30 minutes\')',[id,purpose,hash(token)]);return token;};
@@ -142,7 +149,7 @@ export function customerAuthRouter({pool,sendEmail,allowedOrigins=[],priceDraft=
   items:z.array(z.object({name:z.string().max(200),amount:z.number().finite(),period:z.enum(['fixed','monthly','yearly'])}).strict()).max(MAX_ADDON_INVOICE_LINES),
   subtotal:z.number().finite(),vat:z.number().finite(),total:z.number().finite(),
   fixed:z.number().finite(),monthly:z.number().finite(),yearly:z.number().finite(),
-  currency:z.literal('EGP'),savedAt:z.string().max(64)
+  currency:z.literal('EGP'),savedAt:z.string().max(64),promotionEndsAt:z.iso.datetime().optional()
  }).strict();
  const draftSchema=z.object({
   draftInvoice:draftInvoiceSchema.optional(),
@@ -196,7 +203,7 @@ export function customerAuthRouter({pool,sendEmail,allowedOrigins=[],priceDraft=
  }));
  router.get('/project-drafts',requireCustomer,safe(async(req,res)=>{
   const result=await pool.query("SELECT d.id,d.title,d.draft,d.revision,d.linked_journey_id,d.updated_at,d.created_at FROM customer_project_drafts d WHERE d.customer_id=$1 AND d.deleted_at IS NULL AND (d.linked_journey_id IS NULL OR EXISTS (SELECT 1 FROM customer_journey_projects p WHERE p.id=d.linked_journey_id AND p.status<>'archived')) ORDER BY d.updated_at DESC",[req.customer.id]);
-  res.set('Cache-Control','private, no-store').json({drafts:result.rows.map(projectDraftJson)});
+  res.set('Cache-Control','private, no-store').json({drafts:await Promise.all(result.rows.map(readProjectDraft))});
  }));
  // Delete a customer-owned project atomically. Never remove commercial or active service records.
  router.delete('/project-drafts/:id',requireCustomer,safe(async(req,res)=>{
@@ -304,7 +311,7 @@ export function customerAuthRouter({pool,sendEmail,allowedOrigins=[],priceDraft=
   if(!z.string().uuid().safeParse(req.params.id).success)return res.status(404).json({error:'Not found'});
   const result=await pool.query("SELECT id,title,draft,revision,linked_journey_id,updated_at FROM customer_project_drafts WHERE id=$1 AND customer_id=$2",[req.params.id,req.customer.id]);
   if(!result.rowCount)return res.status(404).json({error:'Not found'});
-  res.set('Cache-Control','private, no-store').json({projectDraft:projectDraftJson(result.rows[0])});
+  res.set('Cache-Control','private, no-store').json({projectDraft:await readProjectDraft(result.rows[0])});
  }));
  router.patch('/project-drafts/:id',requireCustomer,safe(async(req,res)=>{
   if(!z.string().uuid().safeParse(req.params.id).success)return res.status(404).json({error:'Not found'});
@@ -407,7 +414,7 @@ export function customerAuthRouter({pool,sendEmail,allowedOrigins=[],priceDraft=
  }));
  router.get('/workspace',requireCustomer,safe(async(req,res)=>{
   const result=await pool.query('SELECT draft,revision,updated_at FROM customer_workspace_drafts WHERE customer_id=$1',[req.customer.id]);
-  res.set('Cache-Control','no-store').json({workspace:result.rows[0]||{draft:{},revision:0}});
+  res.set('Cache-Control','no-store').json({workspace:result.rows[0]?{...result.rows[0],draft:await refreshExpiredEstimate(result.rows[0].draft)}:{draft:{},revision:0}});
  }));
  router.patch('/workspace',requireCustomer,safe(async(req,res)=>{
   const parsed=draftSchema.safeParse(req.body);

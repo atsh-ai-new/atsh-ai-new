@@ -1,6 +1,6 @@
 // Browser-only guest preference handoff. Never store passwords, access codes or payment data here.
 export type AssistantMessage = {who:"assistant"|"customer";text:string};
-export type DraftInvoice = {title:string;items:{name:string;amount:number;period:"fixed"|"monthly"|"yearly"}[];subtotal:number;vat:number;total:number;fixed:number;monthly:number;yearly:number;currency:"EGP";savedAt:string};
+export type DraftInvoice = {title:string;items:{name:string;amount:number;period:"fixed"|"monthly"|"yearly"}[];subtotal:number;vat:number;total:number;fixed:number;monthly:number;yearly:number;currency:"EGP";savedAt:string;promotionEndsAt?:string};
 export type CustomerWorkspace = {
   draftInvoice?:DraftInvoice;
   ownershipMode?:"rent"|"copy"|"code"|"rent_monthly"; domainChoice?:string; optionQuantities?:Record<string,number>;
