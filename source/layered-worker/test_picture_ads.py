@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from render import PhotoAdVoiceTooLong, photo_frame, photo_plan, photo_visual, render
+from render import PhotoAdVoiceTooLong, photo_frame, photo_plan, photo_visual, portrait_label, render
 from worker import process
 
 
@@ -67,6 +67,15 @@ class PhotoAdTests(unittest.TestCase):
             self.assertEqual(photo_frame(fit,"none",0).getpixel((0,0))[:3],(20,27,47))
             self.assertEqual(photo_frame(cover,"slide",1).getpixel((0,0))[:3],(236,30,60))
             self.assertEqual(photo_frame(cover,"slide",0).getpixel((0,0))[:3],(20,27,47))
+
+    def test_photo_title_is_mobile_readable_and_bounded(self):
+        for width,height in ((1080,1920),(640,360)):
+            text="حلول عملية لإدارة متجرك"
+            normal=portrait_label(text,width,height)
+            improved=portrait_label(text,width,height,True)
+            self.assertGreater(improved.height,normal.height)
+            self.assertLessEqual(improved.width,width*.85+1)
+            self.assertLessEqual(improved.height,height*.13+1)
 
     def test_real_worker_longer_audio_and_order(self):
         for fmt,dimensions in (("16:9",(640,360)),("9:16",(360,640))):

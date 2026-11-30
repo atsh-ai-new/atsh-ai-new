@@ -402,7 +402,7 @@ def label(canvas,text,position):
 PORTRAIT_ROWS=(.185,.265,.345,.425,.505,.600)
 
 @lru_cache(maxsize=96)
-def portrait_label(text,w,h):
+def portrait_label(text,w,h, photo_headline=False):
     """Measure shaped text, wrap without clipping, and cache the painted tile."""
     words=text.split()
     if not words:return None
@@ -412,7 +412,8 @@ def portrait_label(text,w,h):
     def measure(line):
         b=d.textbbox((0,0),line,font=f)
         return b,b[2]-b[0]
-    for points in range(max(12,round(w*.037)),0,-1):
+    preferred=(min(w*.060,h*.095) if photo_headline else w*.037)
+    for points in range(max(12,round(preferred)),0,-1):
         f=ImageFont.truetype(FONT,points)
         lines=[]; current=""
         for word in words:
@@ -424,7 +425,7 @@ def portrait_label(text,w,h):
         boxes=[measure(line) for line in lines]
         width=max(m for _,m in boxes)
         height=sum(b[3]-b[1] for b,_ in boxes)+gap*(len(lines)-1)
-        if len(lines)<=2 and width<=allowed and height+2*pad<=h*.072:break
+        if len(lines)<=2 and width<=allowed and height+2*pad<=h*(.13 if photo_headline else .072):break
     else:return None
     tile=Image.new("RGBA",(width+2*pad,height+2*pad)); d=ImageDraw.Draw(tile)
     d.rounded_rectangle((0,0,tile.width-1,tile.height-1),radius=pad,fill=(17,25,45,235))
@@ -433,6 +434,13 @@ def portrait_label(text,w,h):
         d.text(((tile.width-extent)//2-b[0],y-b[1]),line,font=f,fill="white")
         y+=b[3]-b[1]+gap
     return tile
+
+def paint_photo_headline(canvas,text):
+    tile=portrait_label(text,*canvas.size,True)
+    if tile is None:return
+    w,h=canvas.size
+    center=.205 if h>w else .15
+    canvas.alpha_composite(tile,((w-tile.width)//2,round(h*center-tile.height/2)))
 
 def portrait_screen_rows(screen_texts):
     # Reserve row 0 for a headline and row 5 for timed dialogue. Assign
@@ -664,14 +672,18 @@ def render(plan,voice,folder,cancelled,stage=lambda _:None,resolution=1080,cache
                 if scene["motion"]!="static" and not grounded:
                     f=1+.06*(t/scene["seconds"] if scene["motion"]=="zoom-in" else 1-t/scene["seconds"]);c=ImageOps.fit(c.resize((round(w*f),round(h*f)),Image.Resampling.BILINEAR),size) if f==1 else c.resize((round(w*f),round(h*f)),Image.Resampling.BILINEAR).crop(((round(w*f)-w)//2,(round(h*f)-h)//2,(round(w*f)+w)//2,(round(h*f)+h)//2))
                 if portrait:
-                    if scene.get("caption"):paint_portrait_label(c,scene["caption"],0)
+                    if scene.get("caption"):
+                        if photo:paint_photo_headline(c,scene["caption"])
+                        else:paint_portrait_label(c,scene["caption"],0)
                     for s,row in text_rows:
                         if s["start"]<=t<s["end"]:paint_portrait_label(c,s["text"],row)
                     if a["subtitles"]:
                         for l,start,end,_ in lines:
                             if start<=t*16000<end:paint_portrait_label(c,l["text"],5)
                 else:
-                    if scene.get("caption"):label(c,scene["caption"],"top")
+                    if scene.get("caption"):
+                        if photo:paint_photo_headline(c,scene["caption"])
+                        else:label(c,scene["caption"],"top")
                     for s in shot.get("screenTexts",[]):
                         if s["start"]<=t<s["end"]:label(c,s["text"],s["position"])
                     if a["subtitles"]:
