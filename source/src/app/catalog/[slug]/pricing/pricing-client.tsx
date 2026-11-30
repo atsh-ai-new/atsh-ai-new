@@ -13,11 +13,11 @@ import {useCurrentOwnership} from "@/components/system-promotion-price";
 import OwnershipSelector,{ownershipName,ownershipPeriod,isRental,type OwnershipMode,type OwnershipPrices} from "@/components/ownership-selector";
 
 type Addon=CategorizedAddon & {list_price?:number|string;discount_percent?:number|string;required?:boolean;code:string;name:string;description?:string;price:number;pricingType:"fixed"|"monthly"|"yearly"|"per_page"};
-type Catalog={description?:string;features?:string[];note?:string;includedAddonCodes?:string[];ownershipPrices?:OwnershipPrices|null;slug:string;name:string;basePrice:number|null;pricedAddons?:Addon[];published?:boolean;archived?:boolean};
+type Catalog={featuredMode?:"rent"|"copy"|"code";description?:string;features?:string[];note?:string;includedAddonCodes?:string[];ownershipPrices?:OwnershipPrices|null;slug:string;name:string;basePrice:number|null;pricedAddons?:Addon[];published?:boolean;archived?:boolean};
 export default function CatalogPricingClient({slug}:{slug:string}){
  const [commerceTheme,setCommerceTheme]=useState("");
  const isCommerce=slug==="commerce-engine";
- const [mode,setMode]=useState<OwnershipMode>("copy");
+ const [selectedMode,setMode]=useState<OwnershipMode|null>(null);
  const [edit,setEdit]=useState<PricingDraft|null>(null);const [editReady,setEditReady]=useState(false);const [saveError,setSaveError]=useState("");const [vat,setVat]=useState(14);
  const [catalog,setCatalog]=useState<Catalog|null>(null);
  const [sharedAddons,setSharedAddons]=useState<Addon[]>([]);
@@ -32,11 +32,14 @@ export default function CatalogPricingClient({slug}:{slug:string}){
  useEffect(()=>{
   setLocale(window.location.pathname.startsWith("/en/")||new URLSearchParams(window.location.search).get("lang")==="en"?"en":"ar");
   let active=true;
+  const urlMode=new URLSearchParams(window.location.search).get("ownershipMode");
+  const explicitlySelected=urlMode==="rent"||urlMode==="copy"||urlMode==="code"||urlMode==="rent_monthly"?urlMode:null;
+  setMode(explicitlySelected);
   setStatus("loading");setSharedStatus("loading");
   loadPricingDraft().then(async d=>{if(!active)return;setEdit(d);const saved=d?.draft??(new URLSearchParams(window.location.search).has("editWorkspace")?await loadAccountWorkspace():null)??loadGuestWorkspace();
   if(d&&saved.sectorSlug!==slug)throw Error("Project system mismatch");
   if(isCommerce){const requested=d?saved.commerceTheme:new URLSearchParams(window.location.search).get("commerceTheme")||saved.commerceTheme;setCommerceTheme(themes.some(t=>t.id===requested)?requested!:"");}
-  if(saved.sectorSlug===slug){setMode(saved.ownershipMode??"copy");setDetails(saved.businessDescription??"");}
+  if(saved.sectorSlug===slug){if(!explicitlySelected&&saved.ownershipMode)setMode(previous=>previous??saved.ownershipMode??null);setDetails(saved.businessDescription??"");}
   if(saved.sectorSlug===slug)setDomainName(saved.domainName??"");
   if(saved.sectorSlug===slug&&Array.isArray(saved.sectorAddonCodes)){setSelected(saved.sectorAddonCodes.filter(code=>code!=="extra_page"));setPages(saved.sectorAddonCodes.includes("extra_page")?saved.sectorAddonQuantities?.extra_page??1:0);setWritingPages(Object.entries(saved.sectorAddonQuantities??{}).find(([code])=>code!=="extra_page")?.[1]??1);}
   setEditReady(true);}).catch(e=>{if(active)setSaveError(e.message)});
@@ -65,6 +68,7 @@ export default function CatalogPricingClient({slug}:{slug:string}){
  const addons=sharedAddons.filter(a=>!catalog?.includedAddonCodes?.includes(a.code));
  const pageAddon=addons.find(a=>a.code==="extra_page");
  const currentPrices=useCurrentOwnership(catalog?.ownershipPrices);
+ const mode=selectedMode??(!isCommerce?catalog?.featuredMode:undefined)??"copy";
  const base=currentPrices?.[mode]?.price??null;
  const chosen=[...new Set([...selected.filter(code=>addons.some(a=>a.code===code)),...addons.filter(a=>a.required&&a.code!=="extra_page").map(a=>a.code)])];
  const baseFixed=isRental(mode)?0:base??0;const baseYearly=mode==="rent"?base??0:0;

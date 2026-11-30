@@ -20,7 +20,7 @@ FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core libraqm0 libsm6 libice6 && rm -rf /var/lib/apt/lists/* && pip install --no-cache-dir Pillow==12.2.0
 COPY --from=phonetic /opt/rhubarb/ /opt/rhubarb/
 WORKDIR /app
-COPY godot_joint_motion.py render.py grounded_step.py speech_motion.py auto_mouth.py preview_cache.py cinema_conform.py native_cast.py native_cast_scene.py native_cutout.py native_cutout_scene.py worker.py ./
+COPY godot_joint_motion.py render.py grounded_step.py speech_motion.py auto_mouth.py preview_cache.py cinema_conform.py native_cast.py native_cast_scene.py native_cutout.py native_cutout_scene.py cinema_kit.py cinema_kit_scene.py worker.py ./
 COPY godot/ ./godot/
 RUN useradd --system --uid 10001 --no-create-home renderer
 USER renderer

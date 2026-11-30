@@ -55,3 +55,12 @@ test('existing discounts flow intact from Market ownership to the pricing and in
  assert.equal(quote.items.find(item=>item.period==='yearly').unitPricePiasters,1665000);
  assert.equal(quote.totalPiasters,1898100);
 });
+
+test('explicit admin settled amount replaces just its matching approved tier',async()=>{
+ const manual={...row('rent','13750','5'),approved_manual_list_price:'13750.00'};
+ const one=await readApprovedSystemOwnership(marketDb([row('copy','64900'),manual,row('code','89900')]),'market',{configuration:true});
+ assert.equal(select(one,'rent').yearly,13062.5);
+ assert.equal(select(one,'code').subtotal,89900);
+ const stale=await readApprovedSystemOwnership(marketDb([row('copy','64900'),{...manual,list_price:'14900'},row('code','89900')]),'market',{configuration:true});
+ assert.equal(select(stale,'rent').needsCustomQuote,true);
+});
