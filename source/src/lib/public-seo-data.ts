@@ -5,10 +5,11 @@ import { englishCatalogSectors, englishTemplateFeatures, englishTemplateLabel } 
 import type { SectorTemplate } from "./sector-catalog";
 import { cleanText, localPath, pageMetadata, publicSeoImage, noIndex, validPublicSlug, type Locale } from "./seo";
 import type { OwnershipPrices } from "@/components/ownership-selector";
+import type {SystemHeadlineOffer} from "@/components/system-headline-price";
 
 export type SiteConfig = { page?: { slug?:string; content?:Record<string,unknown>; updated_at?:string } | null; theme?: { navy:string;blue:string;gold:string;page:string;logoUrl?:string;heroImageUrl?:string;backgroundImageUrl?:string;fontFamily?:string;cardRadius?:number } | null; vatRate?:number };
 export type PageLink = {slug:string;title:string;updatedAt?:string};
-export type CatalogItem = SectorTemplate & {published?:boolean;archived?:boolean;sortOrder?:number;imageUrl?:string;previewUrl?:string;hasPreviewHtml?:boolean;previewAssetId?:string;demoSlug?:string;seoTitle?:string;seoDescription?:string;updatedAt?:string;sectorId?:string;subcategoryId?:string;basePrice?:number|null;ownershipPrices?:OwnershipPrices|null;pricedAddons?:Array<{code:string;name:string;price:number;pricingType:"fixed"|"monthly"|"yearly"|"per_page";isRequired?:boolean}>};
+export type CatalogItem = SectorTemplate & SystemHeadlineOffer & {published?:boolean;archived?:boolean;sortOrder?:number;imageUrl?:string;previewUrl?:string;hasPreviewHtml?:boolean;previewAssetId?:string;demoSlug?:string;seoTitle?:string;seoDescription?:string;updatedAt?:string;sectorId?:string;subcategoryId?:string;basePrice?:number|null;ownershipPrices?:OwnershipPrices|null;pricedAddons?:Array<{code:string;name:string;price:number;pricingType:"fixed"|"monthly"|"yearly"|"per_page";isRequired?:boolean}>};
 function apiOrigin() {
   try {
     const url = new URL(process.env.ATSH_API_BASE_URL || "");
@@ -65,8 +66,8 @@ export const publicCatalog=cache(async(locale:Locale)=>{
 export const publicGallery=cache(async(locale:Locale)=>{
   const catalog=await publicCatalog(locale);
   if(!catalog)return;
-  return {sectors:catalog.sectors,items:catalog.items.map(({slug,name,category,icon,description,features,sortOrder,sectorId,subcategoryId,imageUrl,previewUrl,previewAssetId,basePrice,ownershipPrices})=>({
-    slug,name,category,icon,description,features,sortOrder,sectorId,subcategoryId,imageUrl,previewUrl,previewAssetId,basePrice,ownershipPrices,
+  return {sectors:catalog.sectors,items:catalog.items.map(({slug,name,category,icon,description,features,sortOrder,sectorId,subcategoryId,imageUrl,previewUrl,previewAssetId,basePrice,ownershipPrices,featuredMode,availableTariffs})=>({
+    slug,name,category,icon,description,features,sortOrder,sectorId,subcategoryId,imageUrl,previewUrl,previewAssetId,basePrice,ownershipPrices,featuredMode,availableTariffs,
     // Gallery cards do not need demo rows, module state or per-system add-on prices.
     modules:[],sampleStats:[],sampleRows:[],note:""
   }))};

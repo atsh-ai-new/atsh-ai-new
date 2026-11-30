@@ -1,5 +1,6 @@
 "use client";
 import OwnershipAdmin from "@/components/ownership-admin";
+import SystemTariffEditor from "./system-tariff-editor";
 import SystemPromotions from "./system-promotions";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ChangeEvent } from "react";
 import { isolatedDemoHtml, MAX_DEMO_HTML_BYTES, MAX_DEMO_PAGE_BYTES } from "@/lib/sector-catalog";
@@ -429,9 +430,8 @@ export default function CatalogManager({initialCommerceOffer=false}:{initialComm
         <div className="admin-actions"><button type="button" className="button button-outline" disabled={uploading||busy} onClick={showLivePreview}>معاينة تفاعلية قبل الحفظ</button>{(draft.previewHtml||draft.previewAssetId)&&<button type="button" className="button button-outline" onClick={()=>{setDraft(d=>({...d,previewHtml:"",previewHtmlName:"",previewAssetId:undefined,hasPreviewHtml:false}));setHtmlPreview(false);}}>إزالة ملف HTML والعودة للمعاينة المدمجة</button>}</div>
         {htmlPreview&&draft.previewHtml&&<div id="catalog-html-preview" style={{gridColumn:"1 / -1"}}><div className="admin-actions"><button type="button" onClick={()=>setPreviewDevice("desktop")}>كمبيوتر</button><button type="button" onClick={()=>setPreviewDevice("mobile")}>موبايل</button><button type="button" onClick={()=>setHtmlPreview(false)}>إغلاق المعاينة</button></div><iframe title="معاينة HTML قبل الحفظ" srcDoc={isolatedDemoHtml(draft.previewHtml)} sandbox="allow-scripts allow-modals" referrerPolicy="no-referrer" style={{width:previewDevice==="mobile"?390:"100%",maxWidth:"100%",height:"65vh",border:0}}/></div>}
         {field("رابط النظام التفاعلي المنشور HTTPS — الصق رابط المعاينة هنا",draft.previewUrl,v=>update("previewUrl",v))}
-        {draft.slug!=="commerce-engine"&&<label className="admin-field">مرجع السعر القديم / سعر تأسيس منتج جديد (جنيه)<input type="number" min="0" step="0.01" value={draft.basePrice??""} onChange={e=>update("basePrice",e.target.value===""?null:Number(e.target.value))}/></label>}
-        {originalSlug&&<OwnershipAdmin key={originalSlug+":"+version} scope="sector" productKey={originalSlug} base={draft.basePrice}/>}
-        <p className="field-hint" style={{gridColumn:"1 / -1"}}>تُدار الإضافات وأسعارها من قسم الإضافات المركزي في لوحة الإدارة؛ لا توجد أسعار منفصلة لهذا النظام.</p>
+        {originalSlug&&!draft.archived?<SystemTariffEditor key={originalSlug+":"+version} slug={originalSlug}/>:!originalSlug&&<p className="field-hint" style={{gridColumn:"1 / -1"}}>احفظ بطاقة النظام أولًا، ثم افتحها وحدد أسعار الإيجار والنسخة والكود. مفيش أسعار تلقائية للبطاقة الجديدة.</p>}
+        <p className="field-hint" style={{gridColumn:"1 / -1"}}>تُدار الإضافات وأسعارها من قسم الإضافات المركزي في لوحة الإدارة، من غير تغيير أسعار النظام نفسه.</p>
         <label className="admin-field">ترتيب الظهور<input type="number" value={draft.sortOrder} onChange={e=>update("sortOrder",Number(e.target.value))}/></label>
         <label className="check-row"><input type="checkbox" checked={draft.published} onChange={e=>update("published",e.target.checked)}/> منشور في المعرض</label>
         <div className="admin-actions"><button type="submit" className="button" disabled={busy||uploading}>{busy?"جارٍ الحفظ…":"حفظ النظام المخصص"}</button></div>

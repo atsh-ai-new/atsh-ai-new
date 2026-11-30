@@ -6,23 +6,18 @@ import Link from "next/link";
 import {sectorTemplates,type SectorTemplate} from "@/lib/sector-catalog";
 import {normalizeCatalogSectors,resolvePlacement,type CatalogSector} from "@/lib/catalog-sectors";
 import {loadGuestWorkspace,saveGuestWorkspace} from "@/lib/customer-workspace";
-import {SystemPromotionPrice,useCurrentOwnership} from "@/components/system-promotion-price";
+import SystemHeadlinePrice,{type SystemHeadlineOffer} from "@/components/system-headline-price";
 import SystemThumbnail,{CatalogCoverCredit} from "@/components/system-thumbnail";
 import {ThemeThumbnail} from "@/components/commerce-library";
 import "@/components/home-store-entrance.css";
 import {themes} from "../../commerce-engine/src/themes.js";
 import {englishCatalogSectors,englishTemplateLabel,englishTemplateFeatures} from "@/lib/sector-en";
-type Item=SectorTemplate&{published?:boolean;archived?:boolean;sortOrder?:number;imageUrl?:string;previewUrl?:string;previewHtml?:string;hasPreviewHtml?:boolean;previewAssetId?:string;sectorId?:string;subcategoryId?:string;basePrice?:number|null;ownershipPrices?:import("@/components/ownership-selector").OwnershipPrices|null};
+type Item=SectorTemplate&SystemHeadlineOffer&{published?:boolean;archived?:boolean;sortOrder?:number;imageUrl?:string;previewUrl?:string;previewHtml?:string;hasPreviewHtml?:boolean;previewAssetId?:string;sectorId?:string;subcategoryId?:string;basePrice?:number|null;ownershipPrices?:import("@/components/ownership-selector").OwnershipPrices|null};
 function GalleryDemo({item,base,title}:{item:Item;base:string;title:string}){
  if(item.slug==="commerce-engine")return <Link href={base+"/stores"} aria-label={title}><ThemeThumbnail theme={themes.find(t=>t.id==="fashion-atelier")!}/></Link>;
  return <><Link prefetch={false} href={`${base}/catalog/${encodeURIComponent(item.slug)}?fullscreen=1`} aria-label={title} style={{display:"block",overflow:"hidden",borderRadius:12}}>
  <SystemThumbnail slug={item.slug} name={item.name} assetId={item.previewAssetId} imageUrl={item.imageUrl}/>
  </Link><CatalogCoverCredit slug={item.slug} imageUrl={item.imageUrl} locale={base?"en":"ar"}/></>;
-}
-function GallerySystemPrice({item,locale}:{item:Item;locale:"ar"|"en"}){
- const price=useCurrentOwnership(item.ownershipPrices)?.copy;
- const en=locale==="en",label=en?"Licensed copy total:":"إجمالي النسخة التشغيلية:";
- return <span style={{fontWeight:800,color:"#203958"}}>{price?<SystemPromotionPrice price={price} locale={locale} label={label}/>:typeof item.basePrice==="number"&&Number.isFinite(item.basePrice)&&item.basePrice>=0? (en?"Base price: ":"السعر الأساسي: ")+item.basePrice.toLocaleString(en?"en-EG":"ar-EG")+(en?" EGP":" ج.م"):en?"Price pending admin setup":"السعر يُحدد من لوحة الإدارة"}</span>;
 }
 const defaults:Item[]=sectorTemplates.map((s,i)=>({...s,published:true,sortOrder:i*10}));
 export default function CatalogPage({locale="ar",initialCatalog}:{locale?:"ar"|"en";initialCatalog?:{items:Item[];sectors:CatalogSector[]}}){const en=locale==="en";const base=en?"/en":"";const t=(ar:string,english:string)=>en?english:ar;
@@ -102,7 +97,7 @@ export default function CatalogPage({locale="ar",initialCatalog}:{locale?:"ar"|"
      {!!item.features?.length&&<ul style={{margin:0,paddingInlineStart:20,fontSize:14}}>{item.features.map(feature=><li key={feature}>{feature}</li>)}</ul>}
      <Link prefetch={false} onClick={()=>{if(item.slug!=="commerce-engine")choose(item)}} href={item.slug==="commerce-engine"?base+"/stores":`${base}/catalog/${encodeURIComponent(item.slug)}?fullscreen=1`} style={{padding:"11px 12px",background:"#203958",color:"white",textAlign:"center",borderRadius:9,fontWeight:700}}>{t("جرّب النظام بملء الشاشة ←","Try full-screen demo →")}</Link>
      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",borderTop:"1px solid #e2e8f0",paddingTop:12}}>
-      <GallerySystemPrice item={item} locale={locale}/>
+      <SystemHeadlinePrice item={item} locale={locale} placement="gallery"/>
       <Link onClick={()=>{if(item.slug!=="commerce-engine")choose(item)}} href={item.slug==="commerce-engine"?base+"/stores":`${base}/catalog/${encodeURIComponent(item.slug)}/pricing`} style={{fontSize:14,color:"#203958",textDecoration:"underline",fontWeight:700}}>{t("أضف المواصفات واحسب الإجمالي ←","Add options & calculate total →")}</Link>
      </div>
      {item.previewUrl?.startsWith("https://")&&<a href={item.previewUrl} target="_blank" rel="noopener noreferrer" style={{textAlign:"center",fontSize:14,fontWeight:600,color:"#1e749b"}}>{t("افتح نسخة تجريبية منشورة خارجيًا ↗","Open external demo ↗")}</a>}
