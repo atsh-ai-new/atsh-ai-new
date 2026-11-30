@@ -1,4 +1,5 @@
 "use client";
+import FacebookPublicationButton from "./facebook-publication-button";
 import OwnershipAdmin from "@/components/ownership-admin";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ChangeEvent } from "react";
 import { isolatedDemoHtml, MAX_DEMO_HTML_BYTES, MAX_DEMO_PAGE_BYTES } from "@/lib/sector-catalog";
@@ -11,7 +12,7 @@ type CatalogItem = SectorTemplate & {seoTitle?:string;seoDescription?:string;upd
 const seed = (): CatalogItem[] => sectorTemplates.map((s,i)=>({...s,published:true,archived:false,sortOrder:i*10,imageUrl:"",previewUrl:"",demoSlug:s.slug,basePrice:null,addons:[],pricedAddons:[]}));
 const empty = (): CatalogItem => ({slug:"",name:"",category:"",icon:"📁",description:"",features:[],modules:["لوحة القيادة"],sampleStats:[],sampleRows:[],note:"معاينة تجريبية",published:false,archived:false,sortOrder:100,imageUrl:"",previewUrl:"",demoSlug:"",basePrice:null,addons:[],pricedAddons:[]});
 const normalize = (v: unknown): CatalogItem[] => Array.isArray(v) ? v.filter(x=>x && typeof x==="object" && typeof x.slug==="string" && typeof x.name==="string").map(x=>({...empty(),...x,features:Array.isArray(x.features)?x.features:[],modules:Array.isArray(x.modules)?x.modules:[],sampleStats:Array.isArray(x.sampleStats)?x.sampleStats:[],sampleRows:Array.isArray(x.sampleRows)?x.sampleRows:[],addons:Array.isArray(x.addons)?x.addons:[],pricedAddons:Array.isArray(x.pricedAddons)?x.pricedAddons.filter((option:PricedAddon)=>!["logo_design","visual_identity"].includes(option.code)):[]})) : seed();
-export default function CatalogManager({initialCommerceOffer=false}:{initialCommerceOffer?:boolean}={}) {
+export default function CatalogManager({initialCommerceOffer=false,canPublishFacebook=false}:{initialCommerceOffer?:boolean;canPublishFacebook?:boolean}={}) {
   const openedCommerceOffer=useRef(false);
   const [items,setItems]=useState<CatalogItem[]>([]);
   const [sectors,setSectors]=useState<CatalogSector[]>(normalizeCatalogSectors(undefined));
@@ -312,6 +313,7 @@ export default function CatalogManager({initialCommerceOffer=false}:{initialComm
                 <button type="button" className="inline-add" disabled={busy||uploading} onClick={()=>editCover(item)}>تغيير الغلاف</button>
                 <button type="button" className="inline-add" disabled={busy||uploading} onClick={()=>moveDraft?.slug===item.slug?setMoveDraft(null):openMove(item)} aria-expanded={moveDraft?.slug===item.slug}>نقل إلى قسم آخر</button>
                 {item.published&&!item.archived&&<a className="inline-add" href={`/catalog/${encodeURIComponent(item.slug)}`} target="_blank" rel="noopener noreferrer">معاينة العميل ↗</a>}
+                {canPublishFacebook&&<FacebookPublicationButton kind="system" id={item.slug} name={item.name} eligible={status==="published"&&!!sector?.isPublished&&subcategory?.isPublished!==false} disabled={busy||uploading}/>}
                 <button type="button" className="inline-add" disabled={busy||item.archived} onClick={()=>void toggle(item,{published:!item.published})}>{item.published?"إخفاء":"نشر"}</button>
                 {item.archived?<button type="button" className="inline-add" disabled={busy} onClick={()=>void toggle(item,{archived:false})}>استعادة</button>:<button type="button" className="inline-add" disabled={busy} onClick={()=>void archive(item)}>أرشفة</button>}
                 <button type="button" className="inline-add catalog-danger" disabled={busy||uploading} onClick={()=>void deleteItem(item)}>حذف نهائي</button>

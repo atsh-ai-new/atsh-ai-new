@@ -92,10 +92,11 @@ async function proxy(request: Request, context: RouteContext) {
     const isDemoContent = path[0] === "demo-assets" || path[0] === "home-featured" || (path[0] === "pages" && ["catalog","home"].includes(path[1])) || (path[0] === "page-drafts" && path[1] === "home");
     const isProductionRequest = path[0] === "content-studio" && path[2] === "produce";
     const isJourneyMessageDispatch=method==="POST"&&path.length===4&&path[0]==="journey"&&path[1]==="projects"&&path[3]==="message-dispatch";
+    const isFacebookPublication=method==="POST"&&path.length===3&&path[0]==="facebook-publication";
     const isAnalysisRequest = path[0] === "content-studio" && path[1] === "analyze";
     // Local Cairene synthesis can take over two minutes on the production CPU.
     const isVoicePreview = method === "POST" && path.length === 2 && path[0] === "content-studio" && path[1] === "voice-preview";
-    const upstream = await fetch(target, { method, headers, body, ...(isPrivateUpload ? {duplex:"half" as const} : {}), cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(stockroomFile ? 180000 : isProductionRequest ? 250000 : isVoicePreview ? 170000 : isAnalysisRequest ? 125000 : isJourneyMessageDispatch ? 18000 : isPrivateUpload ? 600000 : path[0] === "video-upload" ? 120000 : isDemoContent || (path[0] === "pages" && path.length === 1) ? 120000 : 12000) });
+    const upstream = await fetch(target, { method, headers, body, ...(isPrivateUpload ? {duplex:"half" as const} : {}), cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(stockroomFile ? 180000 : isProductionRequest ? 250000 : isVoicePreview ? 170000 : isAnalysisRequest ? 125000 : isJourneyMessageDispatch ? 18000 : isFacebookPublication ? 38000 : isPrivateUpload ? 600000 : path[0] === "video-upload" ? 120000 : isDemoContent || (path[0] === "pages" && path.length === 1) ? 120000 : 12000) });
     const responseHeaders = new Headers();
     const contentType = upstream.headers.get("content-type");
     if (contentType) responseHeaders.set("content-type", contentType);

@@ -1,3 +1,4 @@
+import {registerFacebookPublications} from "./facebook-publications.js";
 import {registerAdminProjectContact} from "./customer-contact-preferences.js";
 import {registerUnifiedJourneyMessages} from "./unified-journey-messages.js";
 import {defaultStudioVoices,studioCairoVoiceIds,retiredStudioVoiceMessage} from "./studio-sound-policy.js";
@@ -79,6 +80,7 @@ await pool.query(await readFile(new URL("../db/customer_auth_stage15.sql", impor
 await pool.query(await readFile(new URL("../db/customer_notification_consent_20261123.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/customer_contact_preferences.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/unified_journey_message_dispatch.sql", import.meta.url), "utf8"));
+await pool.query(await readFile(new URL("../db/facebook_publications.sql",import.meta.url),"utf8"));
 await pool.query(await readFile(new URL("../db/customer_auth_stage16.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/customer_commercial_stage18.sql", import.meta.url), "utf8"));
 await pool.query(await readFile(new URL("../db/delivery_control_stage20.sql", import.meta.url), "utf8"));
@@ -1686,6 +1688,10 @@ app.post("/api/admin/ownership-prices/:scope/:key/reset",requireAdmin,requirePer
   await client.query("COMMIT");res.json({prices:result.prices});
  }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
 }));
+registerFacebookPublications(app,{pool,requireAdmin,requireOwner:requireRole("owner"),requireProducts:requirePermission("products"),route,
+ pricePackage:async item=>publicOwnership("package",item.id,await ensureOwnership(pool,"package",item.id,item.name,item.list_price)),
+ priceSystem:async item=>(await pricedSectorCatalog(pool,[item],{includeAddons:false,configuration:true}))[0],
+});
 app.get("/api/admin/packages",requireAdmin,requirePermission("products"),route(async(_req,res)=>{
   const [p,o,shared,categories]=await Promise.all([
     pool.query("SELECT id,name,tagline,description,price,list_price,initial_price,discount_percent,currency,features,is_featured,is_custom_quote,is_published,sort_order,created_at,updated_at FROM packages WHERE deleted_at IS NULL ORDER BY sort_order,created_at"),
