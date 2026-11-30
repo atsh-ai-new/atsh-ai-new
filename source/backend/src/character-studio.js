@@ -1,3 +1,4 @@
+import {nativeModelIds,validateNativeModels} from "./studio-native-models.js";
 import {artImage,heroImage,rigSchema,outfitsSchema,audioData,walkCyclesSchema} from "./content-studio-assets.js";
 import { z } from "zod";
 import {registerPortraitRoutes,portraitCancelSQL} from "./portrait-worker.js";
@@ -18,7 +19,7 @@ const effectSource=z.discriminatedUnion("kind",[
  z.object({kind:z.literal("prop"),assetId:z.string().uuid()}).strict(),
 ]);
 const sceneEffect=audioSnapshot.extend({autoSource:effectSource.optional()});
-const character=z.object({id,name:z.string().trim().min(1).max(30),skin:color,shirt:color,hairColor:color,hair:z.enum(["short","long","bald"]),glasses:z.boolean(),beard:z.boolean(),voice,artwork:snapshot.optional()}).strict();
+const character=z.object({id,name:z.string().trim().min(1).max(30),skin:color,shirt:color,hairColor:color,hair:z.enum(["short","long","bald"]),glasses:z.boolean(),beard:z.boolean(),voice,artwork:snapshot.optional(),nativeModel:z.enum(nativeModelIds).optional()}).strict();
 const placement=z.object({characterId:id,position:z.enum(["left","center-left","center","center-right","right"]),expression:z.enum(["neutral","happy","curious","serious"]),gesture:z.enum(["idle","wave","point","explain"]),outfitId:z.string().uuid().optional(),walkDirection:z.enum(["right","left","front","back"]).optional(),pose:z.enum(["sit","stand","walk"]).optional(),action:z.enum(["stand","walk","sit","stairs-up","stairs-down","enter","exit","eat","think","tablet"]).optional()}).strict();
 const mouthCue=z.object({startMs:z.number().int().min(0).max(8000),endMs:z.number().int().min(40).max(8000),shape:z.enum(["closed","round","spread"])}).strict();
 export const mouthCuesSchema=z.array(mouthCue).max(18).refine(cues=>cues.every((c,i)=>c.endMs-c.startMs>=40&&(!i||c.startMs>=cues[i-1].endMs)),"أشكال الفم لازم تكون مرتبة، من غير تداخل، وكل واحدة 40 مللي ثانية على الأقل.");
@@ -28,6 +29,7 @@ export const LAYERED_SCENE_LIMIT=6;
 export const characterAnimationSchema=z.object({version:z.literal(1),mode:z.literal("cartoon"),renderer:z.literal("layers-v1").optional(),performancePolicy:performancePolicySchema.optional(),cast:z.array(character).min(1).max(4),shots:z.array(z.object({sceneIndex:z.number().int().min(0).max(LAYERED_SCENE_LIMIT-1),background:z.enum(["studio","office","technology"]),placements:z.array(placement).max(4),dialogue:z.array(line).max(4),artwork:sceneArt.optional(),props:z.array(propArt).max(2).optional(),effect:sceneEffect.optional(),screenTexts:z.array(z.object({text:z.string().trim().min(1).max(90),start:z.number().min(0).max(8),end:z.number().min(0).max(8),position:z.enum(["top","middle","bottom"])}).strict()).max(3).optional()}).strict()).min(1).max(LAYERED_SCENE_LIMIT),subtitles:z.boolean(),music:z.boolean(),musicTrack:audioSnapshot.optional(),musicVolume:z.number().min(0).max(.3),speechVolume:z.number().min(.5).max(1.5),mouthIntensity:z.number().min(.5).max(1.5)}).strict();
 export function refineCharacterPlan(plan,ctx){
   const a=plan.animation;
+  if(a)try{validateNativeModels(plan);}catch(error){ctx.addIssue({code:"custom",message:error.message,path:["animation","cast"]});}
   if(a?.renderer!=="layers-v1"&&plan.scenes.length>LEGACY_SCENE_LIMIT)ctx.addIssue({code:"custom",message:"المسار السابق يسمح بأربع لقطات فقط.",path:["scenes"]});
   if(plan.scenes.reduce((sum,scene)=>sum+scene.seconds,0)>32)ctx.addIssue({code:"custom",message:"مجموع مدد اللقطات ما يزيدش عن 32 ثانية.",path:["scenes"]});
   if(!a)return;
@@ -42,7 +44,7 @@ export function refineCharacterPlan(plan,ctx){
     if(a.renderer==="layers-v1"&&!s.placements.length&&!s.artwork&&!s.props?.length&&!s.screenTexts?.length&&!scene.caption.trim())fail("اللقطة من غير شخصيات محتاجة صورة أو عنصر أو نص ظاهر.",["shots",s.sceneIndex]);
     const present=new Set(s.placements.map(p=>p.characterId));const slots=s.placements.map(p=>positions[p.position]).sort((a,b)=>a-b);
     if(present.size!==s.placements.length||[...present].some(i=>!ids.has(i))||slots.some((p,i)=>i>0&&p-slots[i-1]<.15))fail("وزّع الشخصيات دون تكرار أو تداخل في المشهد.");
-    for(const p of s.placements){const c=a.cast.find(c=>c.id===p.characterId);const art=p.outfitId?c?.artwork?.outfits?.find(o=>o.id===p.outfitId):c?.artwork;if(p.walkDirection&&(p.action!=="walk"||p.outfitId||p.gesture!=="idle"||a.renderer!=="layers-v1"||s.artwork?.mode==="full"||s.dialogue.some(l=>l.speakerId===p.characterId)||!completeWalk(art?.walkCycles?.[p.walkDirection])))fail("المشي من المكتبة يحتاج أربع مراحل مختلفة، والملابس الأصلية، ومن غير كلام متزامن أو إشارة.");if(p.outfitId&&!art)fail("اختر ملابس محفوظة للشخصية.");if(p.action&&!c?.artwork&&s.artwork?.mode!=="full")fail("اختر صورًا للبطل قبل اختيار حركة الصور.");if(p.action&&p.action!=="stand"&&s.artwork?.mode!=="full"&&!p.walkDirection&&!(a.renderer==="layers-v1"&&art?.rig&&["walk","sit","stairs-up","stairs-down"].includes(p.action))){const poses=new Set(art?.images.map(i=>i.pose)||[]);if(p.action==="walk"||p.action.startsWith("stairs")){if(!poses.has("walk-a")||!poses.has("walk-b"))fail("حركة المشي والسلالم تحتاج صورتين لخطوتين مختلفتين.");}else if(!poses.has(p.action))fail("أضف صورة الوضعية المطلوبة للبطل.");}}
+    for(const p of s.placements){const c=a.cast.find(c=>c.id===p.characterId);if(c?.nativeModel)continue;const art=p.outfitId?c?.artwork?.outfits?.find(o=>o.id===p.outfitId):c?.artwork;if(p.walkDirection&&(p.action!=="walk"||p.outfitId||p.gesture!=="idle"||a.renderer!=="layers-v1"||s.artwork?.mode==="full"||s.dialogue.some(l=>l.speakerId===p.characterId)||!completeWalk(art?.walkCycles?.[p.walkDirection])))fail("المشي من المكتبة يحتاج أربع مراحل مختلفة، والملابس الأصلية، ومن غير كلام متزامن أو إشارة.");if(p.outfitId&&!art)fail("اختر ملابس محفوظة للشخصية.");if(p.action&&!c?.artwork&&s.artwork?.mode!=="full")fail("اختر صورًا للبطل قبل اختيار حركة الصور.");if(p.action&&p.action!=="stand"&&s.artwork?.mode!=="full"&&!p.walkDirection&&!(a.renderer==="layers-v1"&&art?.rig&&["walk","sit","stairs-up","stairs-down"].includes(p.action))){const poses=new Set(art?.images.map(i=>i.pose)||[]);if(p.action==="walk"||p.action.startsWith("stairs")){if(!poses.has("walk-a")||!poses.has("walk-b"))fail("حركة المشي والسلالم تحتاج صورتين لخطوتين مختلفتين.");}else if(!poses.has(p.action))fail("أضف صورة الوضعية المطلوبة للبطل.");}}
     const source=s.effect?.autoSource;
     if(source&&(s.artwork?.mode==="full"||(source.kind==="prop"
       ?!s.props?.some(p=>p.id===source.assetId)
@@ -52,9 +54,10 @@ export function refineCharacterPlan(plan,ctx){
     for(const l of s.dialogue){total++;if(lines.has(l.id)||!present.has(l.speakerId)||l.start>=scene.seconds-.1||starts.has(l.start)||/[A-Za-z]/.test(l.pronunciation||l.text))fail("تأكد من المتكلم ووقت البداية والنطق العربي لكل جملة.");lines.add(l.id);starts.add(l.start);
       if(l.mouthCues?.length){
        const placement=s.placements.find(p=>p.characterId===l.speakerId);
-       const snapshot=a.cast.find(c=>c.id===l.speakerId)?.artwork;
+       const speaker=a.cast.find(c=>c.id===l.speakerId);
+       const snapshot=speaker?.artwork;
        const art=placement?.outfitId?snapshot?.outfits?.find(o=>o.id===placement.outfitId):snapshot;
-       if(a.renderer!=="layers-v1"||s.artwork?.mode==="full"||!art?.rig||["eat","enter","exit","think","tablet"].includes(placement?.action||""))
+       if(a.renderer!=="layers-v1"||s.artwork?.mode==="full"||(!art?.rig&&!speaker?.nativeModel)||["eat","enter","exit","think","tablet"].includes(placement?.action||""))
         fail("ضبط الشفايف يحتاج بطل بطبقات وجه في وضعية تدعم التحريك.");
        if(l.mouthCues.at(-1).endMs>Math.round((scene.seconds-l.start)*1000))fail("شكل فم يمتد خارج وقت اللقطة.");
       }
