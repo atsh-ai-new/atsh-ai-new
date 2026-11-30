@@ -1,0 +1,18 @@
+/* Store catalog replaces the legacy Market slot on the homepage. */
+.home-store-entrance{gap:9px;border-color:#b7ced5;background:linear-gradient(180deg,#f2f8f7 0%,#fff 48%);overflow:hidden}
+.home-store-entrance .home-store-visual{display:grid;grid-template-columns:1.3fr 1fr;grid-template-rows:repeat(2,66px);gap:3px;border-radius:10px;overflow:hidden;text-decoration:none}
+.home-store-visual>div{position:relative;overflow:hidden;min-width:0;background:#203958}
+.home-store-visual>div:first-child{grid-row:span 2}
+.home-store-visual img{width:100%;height:100%;display:block;object-fit:cover;transition:transform .2s}
+.home-store-visual:hover img{transform:scale(1.04)}
+.home-store-visual span{position:absolute;inset-inline-start:4px;bottom:4px;background:#14243ce8;color:#fff;border-radius:4px;padding:2px 5px;font-size:10px;line-height:1.4}
+.home-store-entrance .package-kicker{color:#286b60;font-weight:800}
+.home-store-entrance h3{font-size:21px;margin:0}
+.home-store-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:#eaf4f1;border-radius:9px;padding:8px 4px;text-align:center;color:#174f45}
+.home-store-metrics>div{display:grid;gap:2px;min-width:0}
+.home-store-metrics strong{font-size:19px;line-height:1.2}
+.home-store-metrics small{font-size:11px;line-height:1.4}
+.home-store-fields{display:flex;flex-wrap:wrap;gap:4px}
+.home-store-fields span{font-size:11px;border:1px solid #d8e6e2;background:#f7fbf9;border-radius:5px;padding:3px 6px;color:#34564f}
+.home-store-entrance .home-store-journey{font-size:12px;color:#48655f;border-top:1px solid #d8e6e2;padding-top:7px}
+.home-store-entrance .package-cta{margin-top:0;white-space:normal}
