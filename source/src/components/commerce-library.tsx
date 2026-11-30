@@ -4,7 +4,6 @@ import Link from "next/link";
 import {themes,sectors} from "../../commerce-engine/src/themes.js";
 import {storeVisualIdentity} from "@/lib/store-visual-identity";
 import StoreThemeCover,{storeStyleIndex} from "./store-theme-cover";
-import CommerceProductPhoto from "./commerce-product-photo";
 import {commerceFields,profiles} from "@/lib/commerce-experience";
 import {designNotes} from "@/lib/commerce-demo-data";
 import "./commerce-preview.css";
@@ -19,13 +18,10 @@ export function ThemeThumbnail({theme,storeVisual=true,en=false}:{theme:Theme;st
  const visual=storeVisual?storeVisualIdentity(theme.id,en):undefined;
  const sector=sectors.find(s=>s.id===theme.sector)!;
  const title=visual?.name??theme.name.split(" · ")[0];
- const styleIndex=storeStyleIndex(theme.id);
- const families=Array.from({length:3},(_,i)=>(styleIndex+i+3)%12);
- const products=profiles[theme.sector].products.split(";");
  return <div className={"commerce-thumb thumb-"+theme.layout} style={variables(theme)} data-theme-preview={theme.id}>
   <div className="ct-toolbar"><b>{title}</b><span>{en?"Shop · Collection":"المتجر · المجموعة"}</span><i aria-hidden="true">▢</i></div>
   <div className="ct-home"><div className="ct-copy"><small>{en?sector.en:sector.ar}</small><strong>{visual?.headline??(en?sector.en+" collection":sector.ar+" بتصميم مختلف")}</strong><span>{en?"Explore collection":"اكتشف المجموعة"}</span></div><div className="ct-art"><StoreThemeCover themeId={theme.id} sector={theme.sector} accent={theme.accent} en={en}/></div></div>
-  <div className="ct-products">{families.map(i=><div key={i}><CommerceProductPhoto sector={theme.sector} accent={theme.accent} familyIndex={i} label={products[i].split("|")[en?1:0]}/><small>{products[i].split("|")[en?1:0]}</small></div>)}</div>
+  <div className="ct-categories">{profiles[theme.sector].categories.map(c=><span key={c[1]}>{c[en?1:0]}</span>)}</div>
  </div>
 }
 export default function CommerceLibrary({locale}:{locale:"ar"|"en"}){
@@ -39,7 +35,7 @@ export default function CommerceLibrary({locale}:{locale:"ar"|"en"}){
  const pages=Math.max(1,Math.ceil(ordered.length/12));
  return <main dir={en?"ltr":"rtl"} className="commerce-library">
   <header className="cl-top"><Link href={base||"/"} className="cl-brand">ATSH <b>AI</b></Link><Link href={base+"/catalog"}>{t("الأنظمة المخصصة","Custom systems")}</Link><Link href={(en?"":"/en")+"/stores"}>{en?"العربية":"English"}</Link></header>
-  <section className="cl-hero"><div><span className="cl-kicker">ATSH AI / COMMERCE STUDIO</span><h1>{t("متجرك. بطابعك.","Your store. Your identity.")}</h1><p>{t("اختر قطاعك، جرّب التصميم والتسوق، ثم خصّص متجرًا مرتبطًا بمنظومة المنتجات والمخزون والطلبات والإضافات.","Choose an industry, explore a real interactive design preview, then configure your store with products, inventory, orders and add-ons.")}</p><a href="#store-designs" className="cl-primary">{t("استكشف التصاميم","Explore designs")} ↓</a></div><div className="cl-hero-visual"><ThemeThumbnail theme={themes.find(x=>x.id==="furniture-atelier")!} en={en}/><div className="cl-floating">{t("تصاميم قابلة للتخصيص","Customizable designs")}<strong>{themes.length}</strong></div></div></section>
+  <section className="cl-hero"><div><span className="cl-kicker">ATSH AI / COMMERCE STUDIO</span><h1>{t("متجرك. بطابعك.","Your store. Your identity.")}</h1><p>{t("اختر قطاعك، جرّب التصميم والتسوق، ثم خصّص متجرًا مرتبطًا بمنظومة المنتجات والمخزون والطلبات والإضافات.","Choose an industry, explore a real interactive design preview, then configure your store with products, inventory, orders and add-ons.")}</p><a href="#store-designs" className="cl-primary">{t("استكشف التصاميم","Explore designs")} ↓</a></div><div className="cl-hero-visual"><div className="cl-studio-graphic" aria-hidden="true"><div><small>COMMERCE / STUDIO</small><strong>21</strong><span>{t("نشاط تجاري","industries")}</span></div><div><small>VISUAL DIRECTIONS</small><strong>08</strong><div className="cl-style-swatches">{["#46665a","#ec6240","#a9874c","#1559ab","#15212c","#607e36","#7052b7","#bd2e66"].map(c=><i key={c} style={{background:c}}/>)}</div></div><div className="cl-studio-journey">{t("الهوية ← المتجر ← تجربة الشراء ← إدارة الطلب","Identity → Store → Checkout → Fulfillment")}</div></div><div className="cl-floating">{t("تصاميم قابلة للتخصيص","Customizable designs")}<strong>{themes.length}</strong></div></div></section>
   <div className="cl-metrics"><div><strong>{sectors.length}</strong><span>{t("نشاط تجاري","Industries")}</span></div><div><strong>8</strong><span>{t("اتجاهات بصرية لكل نشاط","Visual styles per industry")}</span></div><div><strong>{t("متصل","Unified")}</strong><span>{t("بمحرك ATSH للتسعير والإضافات","ATSH pricing and add-ons")}</span></div></div>
   <section id="store-designs" className="cl-section"><div className="cl-section-head"><div><small>{t("الخطوة الأولى","STEP 01")}</small><h2>{t("اختر هوية متجرك","Find your store identity")}</h2></div><span>{filtered.length} {t("تصميم","designs")}</span></div>
    <div className="cl-filters"><input type="search" aria-label={t("بحث التصاميم","Search designs")} placeholder={t("ابحث عن تصميم أو نشاط","Search designs or industries")} value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}}/><select aria-label={t("اتجاه التصميم","Design style")} value={layout} onChange={e=>{setLayout(e.target.value);setPage(1)}}><option value="all">{t("كل الاتجاهات","All styles")}</option>{Object.keys(designNotes).map(x=><option key={x} value={x}>{designNotes[x][en?1:0]}</option>)}</select></div>

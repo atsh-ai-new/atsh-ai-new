@@ -180,8 +180,42 @@ const identities: Record<string, readonly [string,string,string,string]> = {
     "Bold style you can spot from afar"
   ]
 };
+// Distinct brand directions across every activity. Existing commissioned identities keep
+// their original names and photographs; other directions have their own photographic scene.
+const sectorVoices:Record<string,readonly [string,string,string,string]>={
+ fashion:["نسيج","NASEEJ","ستايل يعبر عنك","Style that speaks for you"],
+ furniture:["رواق","RIWAQ","مساحات تعيش فيها براحتك","Spaces that feel like home"],
+ electronics:["وصل","WASL","تقنية في تفاصيل يومك","Technology for everyday life"],
+ kids:["نونو","NOUNOU","بدايات صغيرة وذكريات كبيرة","Little beginnings, big memories"],
+ toys:["خيال","KHAYAL","عالم من اللعب والاكتشاف","A world of play and discovery"],
+ shoes:["مسار","MASAR","امشِ بطريقتك","Walk your own way"],
+ jewelry:["بريق","BAREEQ","لمسة تليق بلحظاتك","A touch for your moments"],
+ fitness:["نبض","NABD","حركة تناسب أسلوب حياتك","Movement that fits your life"],
+ beauty:["نضرة","NADRA","روتينك اليومي يبدأ هنا","Your everyday ritual starts here"],
+ glasses:["نظرة","NAZRA","تفاصيل تغير إطلالتك","Details that change your look"],
+ gifts:["بهجة","BAHGA","لحظات تستحق هدية","Moments worth celebrating"],
+ garden:["شتلة","SHATLA","خضرة تملأ مساحتك","Bring nature into your space"],
+ perfume:["نفحات","NAFAHAT","اكتشف بصمتك العطرية","Discover your signature scent"],
+ food:["مذاق","MAZAQ","طازج ومختار لكل يوم","Fresh favorites for every day"],
+ books:["صفحة","SAFHA","اكتشف حكايتك القادمة","Discover your next story"],
+ pets:["رفيق","RAFEEQ","اهتمام بكل فرد في العيلة","Care for every little companion"],
+ digital:["إبداع","IBDAA","أدوات لأفكارك ومشروعاتك","Tools for ideas and projects"],
+ auto:["طريق","TAREEQ","كل ما تحتاجه في مشوارك","Everything for the road ahead"],
+ home:["بيت","BEIT","تفاصيل تجعل البيت أجمل","Details for a better home"],
+ general:["اختيار","EKHTIYAR","اختيارات عملية لحياتك اليومية","Practical finds for daily life"],
+ tools:["صنعة","SANAA","أدوات تساعدك تنجز بثقة","Tools to get the job done"],
+};
+const directions:Record<string,readonly [string,string]>={
+ canvas:["كلاسيك","CLASSIC"],pulse:["حيوية","VIVID"],atelier:["مختار","SELECT"],gridline:["برو","PRO"],
+ nightshift:["ليل","NOIR"],grove:["طبيعة","NATURAL"],folio:["استوديو","STUDIO"],swift:["يومي","DAILY"]
+};
 export function storeVisualIdentity(id:string,en:boolean){
- if(!Object.hasOwn(identities,id))return undefined;
- const [ar,english,arHeadline,enHeadline]=identities[id];
- return {name:en?english:ar,headline:en?enHeadline:arHeadline,photo:`/store-identities/${id}.webp`};
+ if(Object.hasOwn(identities,id)){
+  const [ar,english,arHeadline,enHeadline]=identities[id];
+  return {name:en?english:ar,headline:en?enHeadline:arHeadline,photo:`/store-identities/${id}.webp`,atlas:false};
+ }
+ const [sector,direction]=id.split("-");
+ const [ar,english,arHeadline,enHeadline]=sectorVoices[sector]??["متجر","STORE","اكتشف المجموعة","Discover the collection"];
+ const [arDirection,enDirection]=directions[direction]??["مختار","SELECT"];
+ return {name:en?english+" "+enDirection:ar+" "+arDirection,headline:en?enHeadline:arHeadline,photo:`/store-cover-scenes/${sector}.webp`,atlas:true};
 }
