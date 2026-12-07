@@ -55,7 +55,7 @@ function HomeSystemOfferCard({item,locale,featured=false,assetId}:{item:HomeCata
    <small>{t("قبل الضرائب والإضافات","Before taxes and add-ons")}</small>
   </div>
   <a className="button button-outline package-cta" href={demoHref}>{t("معاينة تفاعلية","Interactive demo")} ←</a>
-  <Link className="button button-primary package-cta" style={{minHeight:44,fontWeight:800}} href={base+"/catalog/"+encodeURIComponent(item.slug)+"/pricing"} onClick={()=>{const prior=loadGuestWorkspace();saveGuestWorkspace({sectorSlug:item.slug,sectorName:item.name,sectorAddonCodes:prior.sectorSlug===item.slug?prior.sectorAddonCodes??[]:[],source:"catalog"});}}>{t("أضف المواصفات واحسب الإجمالي","Add options & calculate total")} ←</Link>
+  <Link className="button button-primary package-cta" href={base+"/catalog/"+encodeURIComponent(item.slug)+"/pricing"} onClick={()=>{const prior=loadGuestWorkspace();saveGuestWorkspace({sectorSlug:item.slug,sectorName:item.name,sectorAddonCodes:prior.sectorSlug===item.slug?prior.sectorAddonCodes??[]:[],source:"catalog"});}}>{t("خصص نظامك واحسب السعر","Customize & calculate price")} ←</Link>
  </article>;
 }
 export default function HomePage({locale="ar",configuratorOnly=false,pricingOnly=false,initialConfig,initialPages,initialArabicReference,visitorCounts,isPreview=false}:{isPreview?:boolean;visitorCounts?:{monthly?:number;daily?:number};initialConfig?:SiteConfig;initialPages?:PageLink[];initialArabicReference?:Record<string,unknown>;locale?:"ar"|"en";configuratorOnly?:boolean;pricingOnly?:boolean}) {
