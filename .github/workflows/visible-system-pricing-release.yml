@@ -1,0 +1,49 @@
+name: Build visible system pricing button (web only)
+on:
+  push:
+    branches: [release/visible-system-pricing-cta]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and check the web image
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/web:sha-$GITHUB_SHA"
+          sed -e 's/COPY package.json/COPY package*.json/' -e 's/RUN npm install/RUN npm ci/' source/Dockerfile | docker build --platform linux/amd64 --file - --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$image" source
+          docker run -d --name cta-test -p 127.0.0.1:4138:3000 "$image"
+          trap 'docker rm -f cta-test >/dev/null' EXIT
+          curl --retry 18 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4138/catalog -o /tmp/cta-gallery.html
+          grep -q 'أضف المواصفات واحسب الإجمالي' /tmp/cta-gallery.html
+          python - <<'PY'
+          from html.parser import HTMLParser
+          class Gallery(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.buttons=[]
+              def handle_starttag(self, tag, attrs):
+                  a=dict(attrs)
+                  if tag=='a' and a.get('href','').endswith('/pricing') and 'button-primary' in a.get('class','') and 'min-height:44px' in a.get('style',''):
+                      self.buttons.append(a['href'])
+          parser=Gallery()
+          parser.feed(open('/tmp/cta-gallery.html',encoding='utf-8').read())
+          assert parser.buttons and any('/catalog/' in x for x in parser.buttons), 'Clickable primary pricing buttons missing'
+          PY
+          curl -fsSL http://127.0.0.1:4138/ar -o /dev/null
+          curl -fsSL http://127.0.0.1:4138/catalog/eyadaty/pricing -o /dev/null
+          echo "WEB_RELEASE_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Publish verified web image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$WEB_RELEASE_IMAGE"
+          docker image inspect -f '{{join .RepoDigests "\n"}}' "$WEB_RELEASE_IMAGE"
