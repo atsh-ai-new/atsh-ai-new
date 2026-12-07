@@ -96,10 +96,10 @@ export default function CatalogPage({locale="ar",initialCatalog}:{locale?:"ar"|"
      {item.description&&<p style={{margin:0,color:"#64748b",fontSize:14,lineHeight:1.5}}>{item.description}</p>}
      {!!item.features?.length&&<ul style={{margin:0,paddingInlineStart:20,fontSize:14}}>{item.features.map(feature=><li key={feature}>{feature}</li>)}</ul>}
      <Link prefetch={false} onClick={()=>{if(item.slug!=="commerce-engine")choose(item)}} href={item.slug==="commerce-engine"?base+"/stores":`${base}/catalog/${encodeURIComponent(item.slug)}?fullscreen=1`} style={{padding:"11px 12px",background:"#203958",color:"white",textAlign:"center",borderRadius:9,fontWeight:700}}>{t("جرّب النظام بملء الشاشة ←","Try full-screen demo →")}</Link>
-     <div style={{borderTop:"1px solid #e2e8f0",paddingTop:12}}>
+     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",borderTop:"1px solid #e2e8f0",paddingTop:12}}>
       <SystemHeadlinePrice item={item} locale={locale} placement="gallery"/>
+      <Link onClick={()=>{if(item.slug!=="commerce-engine")choose(item)}} href={item.slug==="commerce-engine"?base+"/stores":`${base}/catalog/${encodeURIComponent(item.slug)}/pricing`} style={{fontSize:14,color:"#203958",textDecoration:"underline",fontWeight:700}}>{t("أضف المواصفات واحسب الإجمالي ←","Add options & calculate total →")}</Link>
      </div>
-     <Link className="button button-primary package-cta" style={{minHeight:44,textAlign:"center",fontWeight:800,textDecoration:"none"}} onClick={()=>{if(item.slug!=="commerce-engine")choose(item)}} href={item.slug==="commerce-engine"?base+"/stores":`${base}/catalog/${encodeURIComponent(item.slug)}/pricing`}>{t("أضف المواصفات واحسب الإجمالي ←","Add options & calculate total →")}</Link>
      {item.previewUrl?.startsWith("https://")&&<a href={item.previewUrl} target="_blank" rel="noopener noreferrer" style={{textAlign:"center",fontSize:14,fontWeight:600,color:"#1e749b"}}>{t("افتح نسخة تجريبية منشورة خارجيًا ↗","Open external demo ↗")}</a>}
     </article>})}
    </div>
